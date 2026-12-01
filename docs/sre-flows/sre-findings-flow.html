@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Findings: from 15 minutes of data to one model finding</title>
+<style>
+:root{--ink:#16161A;--muted:#5F5E5A;--line:#DAD6CC;--paper:#F7F6F2;--card:#FFFFFF;--accent:#12805F}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 48px}
+.press .kicker{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:13px;font-weight:600;color:var(--accent)}
+.press .kicker::before{content:"";width:28px;height:2px;background:var(--accent)}
+.press h1{font-family:inherit;font-weight:700;font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;max-width:900px;text-wrap:balance}
+.press .standfirst{font-size:19px;line-height:1.5;color:#3A3A3F;max-width:860px;margin:0 0 14px}
+.press .meta{font-size:13px;color:var(--muted);margin:0 0 22px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 0 20px;overflow:hidden}
+.keys div{padding:14px 18px;border-right:1px solid var(--line)} .keys div:last-child{border-right:0}
+.keys b{display:block;font-family:inherit;font-weight:700;font-size:26px;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums} .keys span{font-size:13px;color:var(--muted)}
+figure.fig{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.wrap{overflow-x:auto;padding:6px 8px 0} svg{display:block;width:100%;min-width:860px;height:auto}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:12px 18px;border-top:1px solid var(--line);background:#FBFAF7;color:var(--muted);font-size:14px}
+.ctl label{display:flex;align-items:center;gap:8px} .ctl .grow{flex:1 1 260px} .ctl input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+button,select{font:inherit;font-weight:600;color:var(--ink);background:#fff;border:1px solid #B5B1A6;border-radius:8px;padding:6px 14px;cursor:pointer}
+button{min-width:84px} button:hover,select:hover{border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,.wrap:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+figcaption{font-size:13px;color:var(--muted);padding:10px 18px 14px;border-top:1px solid var(--line)}
+.note{margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:#3A3A3F;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
+.note p{margin:0} .note b{color:var(--ink)} .note .by{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin-top:6px}
+@media (max-width:760px){.keys{grid-template-columns:repeat(2,minmax(0,1fr))} .keys div:nth-child(2){border-right:0} .keys div:nth-child(-n+2){border-bottom:1px solid var(--line)} .press h1{font-size:30px} .note{grid-template-columns:1fr}}
+@media print{html,body{background:#fff} .ctl{display:none} main{padding:0}}
+</style></head><body><main>
+<header class="press" data-crop-top="94">
+<p class="kicker">TukTukPay workshop · explainer</p>
+<h1>From 15 minutes of data to one model finding</h1>
+<p class="standfirst">How the saved search on Splunk Enterprise builds a feature table, asks three detection models, picks the likely origin and writes one finding.</p>
+<p class="meta">Updated 1 Dec 2026 · Example: the Act 1 fault · the flags and row counts shown are an example</p>
+<div class="keys" aria-label="Key numbers">
+<div><b>2 min</b><span>between two runs of the saved search</span></div>
+<div><b>15 min</b><span>of data read by each run</span></div>
+<div><b>3 models</b><span>score every service in every minute</span></div>
+<div><b>30 min</b><span>before the same origin is written again</span></div>
+</div>
+</header>
+
+<figure class="fig">
+<div class="wrap" tabindex="0" aria-label="Findings: from 15 minutes of data to one model finding, scrollable"><svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="ctl">
+<button id="play" type="button">Pause</button>
+<label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+<label class="grow">Step through <input id="scrub" type="range" min="0" max="15" step="0.05" value="0" aria-label="Position in the animation, in seconds"></label>
+</div>
+<figcaption>Use Pause, Speed and Step through to follow one signal at a time. Colours: teal is Splunk Enterprise, purple is Splunk Observability Cloud, grey is the agent console on the laptop, amber is waiting.</figcaption>
+</figure>
+<noscript><p>Findings: from 15 minutes of data to one model finding. This diagram needs JavaScript to draw.</p></noscript>
+<style>
+.how{margin:34px 0 8px;padding:0 28px;color:#1B1B1F}
+.how h2{font-size:21px;font-weight:700;margin:0 0 6px}
+.how h3{font-size:16px;font-weight:700;margin:26px 0 12px}
+.how p{margin:0 0 6px;color:#5F5E5A;font-size:14.5px}
+.how code{font:700 13px ui-monospace,'SF Mono',Menlo,Consolas,monospace;background:#F1EFE8;border:1px solid #C9C5B8;border-radius:12px;padding:2px 9px;color:#1B1B1F}
+.how .row{display:grid;grid-template-columns:minmax(0,1fr) 60px minmax(0,1fr) 60px minmax(0,1fr);align-items:start}
+.how .node{border:1.5px solid #D9A860;background:#FBEBD6;border-radius:10px;padding:10px 12px;text-align:center}
+.how .node b{display:block;font:700 13.5px ui-monospace,'SF Mono',Menlo,Consolas,monospace;color:#5E3A05}
+.how .node span{font-size:12.5px;color:#7A4D09}
+.how .node.origin{border:3px solid #12805F;background:#E1F4EC}
+.how .node.origin b,.how .node.origin span{color:#085041}
+.how .calls{text-align:center;color:#5F5E5A;font-size:12.5px;padding-top:12px;line-height:1.2}
+.how .calls i{display:block;font-style:normal;font-size:22px;line-height:1}
+.how .why{font-size:13.5px;color:#5F5E5A;text-align:center;padding:8px 6px 0;line-height:1.45}
+.how .res{margin-top:12px;font-weight:700;color:#1B1B1F;font-size:14.5px}
+.how .runs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.how .runs div{background:#F5F4FB;border:1px solid #B9B6E6;border-radius:10px;padding:10px 12px;font-size:14px;color:#1B1B1F}
+.how .runs small{display:block;color:#5F5E5A;font-size:12.5px}
+.how table{border-collapse:collapse;margin-top:10px;font-size:13.5px;width:100%}
+.how th{font-weight:700;text-align:left;padding:7px 10px;border-bottom:1.5px solid #C9C5B8;color:#1B1B1F}
+.how td{padding:7px 10px;border-bottom:1px solid #ECEAE3;color:#1B1B1F}
+.how td.m{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:12.5px}
+.how .note{font-size:13px;color:#5F5E5A;margin-top:10px}
+</style>
+<section class="how" aria-label="How the ranker picks the origin">
+<h2>How the ranker picks the origin</h2>
+<p>Rule: a flagged service is the origin if none of the services it calls is also flagged. The search reads who calls whom from the lookup <code>tuktuk_callees.csv</code>. If several services pass this rule, the one with the highest score is picked.</p>
+<p>Why: when a service deep in the chain breaks, the services that call it show errors and slow requests too. They get flagged, but they are victims.</p>
+
+<h3>Case 1 · the flagged services are on one call path (the example in the animation)</h3>
+<div class="row">
+<div><div class="node"><b>checkout-api</b><span>flagged</span></div><div class="why">calls payment-router, which is flagged<br>→ not the origin</div></div>
+<div class="calls">calls<i>→</i></div>
+<div><div class="node"><b>payment-router</b><span>flagged</span></div><div class="why">calls acquirer-sim, which is flagged<br>→ not the origin</div></div>
+<div class="calls">calls<i>→</i></div>
+<div><div class="node origin"><b>acquirer-sim</b><span>flagged · origin</span></div><div class="why">calls no flagged service<br>→ origin</div></div>
+</div>
+<p class="res">Result: 1 finding, origin acquirer-sim. The other two are listed inside it in the field <code>flagged</code>.</p>
+
+<h3>Case 2 · the flagged services do not call each other (several candidates)</h3>
+<div class="row">
+<div><div class="node origin"><b>service A</b><span>flagged · origin</span></div><div class="why">calls no flagged service<br>highest score → origin</div></div>
+<div></div>
+<div><div class="node"><b>service B</b><span>flagged · candidate</span></div><div class="why">calls no flagged service<br>lower score → not picked</div></div>
+<div></div>
+<div><div class="node"><b>service C</b><span>flagged · candidate</span></div><div class="why">calls no flagged service<br>lower score → not picked</div></div>
+</div>
+<div class="runs">
+<div><small>run 1</small>writes one finding, origin A · B and C are listed inside it</div>
+<div><small>run 2 · 2 min later</small>A still has the highest score, but it is blocked for 30 min → nothing written</div>
+<div><small>a later run</small>A is no longer flagged, or B now scores higher → writes a finding with origin B</div>
+</div>
+<p class="res">Result: each run names one origin only, the candidate with the highest score. Another service gets its own finding only in a run where it ranks first.</p>
+</section>
+
+<script>/* Tiny engine for "units moving through a mechanism" diagrams.
+   A scene builds static SVG once, then draw(t) places everything for time t (seconds, 0..L).
+   window.setT(t) freezes the loop at t (used to export frames). */
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const SANS = "Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace";
+  const C = { ink: '#1B1B1F', grey: '#5F5E5A', faint: '#8A8880', track: '#ECEAE3', beige: '#EFEDE6', beigeEdge: '#C9C5B8',
+    purple: '#6A62D2', purpleDark: '#3C3489', purpleTint: '#ECEBFB', purpleEdge: '#A9A5E8',
+    teal: '#12805F', tealDark: '#085041', tealTint: '#E1F4EC', tealEdge: '#7CCBB0',
+    red: '#E24B4A', redDark: '#791F1F', redTint: '#FDEAEA', redEdge: '#E9A3A3',
+    amber: '#EF9F27', orangeTint: '#FBEBD6', orangeEdge: '#D9A860', slate: '#6B6880', white: '#FFFFFF' };
+  const F = { C, SANS, MONO };
+  F.init = function (id, W, H, L, title, desc) {
+    const svg = document.getElementById(id);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('font-family', SANS);
+    F.svg = svg; F.L = L;
+    const t = document.createElementNS(NS, 'title'); t.textContent = title; svg.appendChild(t);
+    const d = document.createElementNS(NS, 'desc'); d.textContent = desc; svg.appendChild(d);
+    F.el('rect', { x: 0, y: 0, width: W, height: H, fill: '#FFFFFF' });
+    return svg;
+  };
+  F.el = function (tag, a, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]);
+    if (text != null) e.textContent = text;
+    (parent || F.svg).appendChild(e); return e;
+  };
+  F.text = function (x, y, s, o) {
+    o = o || {};
+    return F.el('text', { x, y, 'font-size': o.size || 15, 'font-weight': o.w || 400, fill: o.fill || C.grey,
+      'text-anchor': o.anchor || 'start', 'font-family': o.mono ? MONO : SANS }, o.parent, s);
+  };
+  F.rect = function (x, y, w, h, o) {
+    o = o || {};
+    const a = { x, y, width: w, height: h, rx: o.rx == null ? 10 : o.rx, fill: o.fill || 'none' };
+    if (o.stroke) { a.stroke = o.stroke; a['stroke-width'] = o.sw || 1.5; }
+    if (o.dash) a['stroke-dasharray'] = o.dash;
+    return F.el('rect', a, o.parent);
+  };
+  F.dot = (x, y, col) => F.el('circle', { cx: x, cy: y, r: 9, fill: col });
+  // code-name pill: bold monospace on a tint, like a metric name pinned to the stage it measures
+  F.pill = function (x, y, s, kind, parent) {
+    const k = { purple: [C.purpleTint, C.purpleEdge, C.purpleDark], teal: [C.tealTint, C.tealEdge, C.tealDark],
+      red: ['#F9CFCF', C.redEdge, C.redDark], grey: ['#F1EFE8', C.beigeEdge, C.ink] }[kind || 'grey'];
+    const w = s.length * 8.15 + 26, g = F.el('g', {}, parent);
+    F.el('rect', { x, y, width: w, height: 27, rx: 13.5, fill: k[0], stroke: k[1], 'stroke-width': 1.2 }, g);
+    F.el('text', { x: x + w / 2, y: y + 18.5, 'font-size': 13.5, 'font-weight': 700, fill: k[2], 'text-anchor': 'middle', 'font-family': MONO }, g, s);
+    return { g, w };
+  };
+  // a moving unit that carries a short label
+  F.chip = function (label, col, w, h, sub) {   // sub: optional second line (for example the detector's name)
+    w = w || 118; h = h || (sub ? 34 : 24);
+    const g = F.el('g', { opacity: 0 });
+    F.el('rect', { x: 0, y: 0, width: w, height: h, rx: 6, fill: col }, g);
+    if (label) F.el('text', { x: w / 2, y: sub ? 14.5 : h / 2 + 4.2, 'font-size': 11.5, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle', 'font-family': MONO }, g, label);
+    if (sub) F.el('text', { x: w / 2, y: 27.5, 'font-size': 10, 'font-weight': 500, fill: '#fff', 'text-anchor': 'middle', 'font-family': MONO }, g, sub);
+    return g;
+  };
+  F.arrow = function (x1, y1, x2, y2, col, sw) {
+    const g = F.el('g', {}), a = Math.atan2(y2 - y1, x2 - x1), s = 8;
+    const ln = F.el('line', { x1, y1, x2: x2 - Math.cos(a) * 4, y2: y2 - Math.sin(a) * 4, stroke: col || C.grey, 'stroke-width': sw || 1.8, 'stroke-linecap': 'round' }, g);
+    const hd = F.el('polygon', { points: `${x2},${y2} ${x2 - Math.cos(a - .5) * s},${y2 - Math.sin(a - .5) * s} ${x2 - Math.cos(a + .5) * s},${y2 - Math.sin(a + .5) * s}`, fill: col || C.grey }, g);
+    return { g, ln, hd };
+  };
+  F.clamp = (v, a, b) => Math.max(a == null ? 0 : a, Math.min(b == null ? 1 : b, v));
+  F.ease = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+  F.seg = (t, a, b) => F.clamp((t - a) / (b - a));
+  // position along timed waypoints [[time, x, y], ...]
+  F.along = function (t, pts) {
+    if (t <= pts[0][0]) return { x: pts[0][1], y: pts[0][2] };
+    for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) {
+      const p = F.ease(F.seg(t, pts[i - 1][0], pts[i][0]));
+      return { x: pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * p, y: pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * p };
+    }
+    const l = pts[pts.length - 1]; return { x: l[1], y: l[2] };
+  };
+  F.place = function (g, t, pts, fade) {
+    const p = F.along(t, pts); let o = F.seg(t, pts[0][0] - .3, pts[0][0]);
+    if (fade) o *= 1 - F.seg(t, fade[0], fade[1]);
+    g.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`); g.setAttribute('opacity', o.toFixed(2));
+  };
+  F.show = (e, on) => e.setAttribute('opacity', typeof on === 'number' ? on.toFixed(2) : (on ? 1 : 0));
+  F.BASE = 0.3;                                   // normal (1×) playback: 30% of the first version's speed
+  F.run = function (draw) {
+    let manual = false, playing = true, last = performance.now(), held = 0, speed = 1;
+    const btn = document.getElementById('play'), sp = document.getElementById('speed'), sc = document.getElementById('scrub');
+    const label = () => { if (btn) btn.textContent = playing ? 'Pause' : 'Play'; };
+    window.setT = v => { manual = true; draw(v); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; held = F.L - .05; }
+    label();
+    if (btn) btn.addEventListener('click', () => { playing = !playing; label(); });
+    if (sp) sp.addEventListener('change', () => { speed = parseFloat(sp.value) || 1; });
+    if (sc) { sc.max = F.L; sc.addEventListener('input', () => { held = parseFloat(sc.value); playing = false; label(); }); }
+    (function frame(now) {
+      const dt = Math.min((now - last) / 1000, .25); last = now;
+      if (!manual) {
+        if (playing) { held = (held + dt * speed * F.BASE) % F.L; if (sc) sc.value = held.toFixed(2); }
+        draw(held);
+      }
+      requestAnimationFrame(frame);
+    })(performance.now());
+  };
+  window.Flow = F;
+})();
+</script>
+<script>(function () {
+  const F = Flow, C = F.C, W = 1100, H = 1064, L = 22;
+  const M = { ecod: '#2F6FD0', seasonal: '#96590A', rules: '#A8347F' };   // one colour per model
+  F.init('fig', W, H, L, 'Findings: how 15 minutes of data become one model finding',
+    'Every 2 minutes the Splunk scheduler starts a saved search on Splunk Enterprise. The search joins 1-minute metrics pulled live from Splunk Observability Cloud with log counts from index tuktukpay into a feature table, which is a summary table of counts: one row for each service in each minute of the last 15 minutes, holding numbers such as requests, error share, p90 latency, log lines and error log lines. In the picture each square is one such row. Every row is scored by three models in the Docker container tuktuk-detect. det_ecod (Empirical-Cumulative-distribution-based Outlier Detection) flags a sudden jump or drop in any signal of a service. det_seasonal flags a value that is wrong for this hour of the day. det_rules runs clear yes or no tests: more errors than the usual rate, a new error type, a decline or mandate-block share that is too high, a service that went silent, a container restart. A service is flagged if any one model flags it. Only flags from the last 3 full minutes are kept. A ranker names the origin: a flagged service that calls no other flagged service, which on one call path is the deepest flagged one. If several flagged services do not call each other, each is an origin and they are written one per run. A throttle lets one finding per origin through every 30 minutes. Its memory is the lookup file tuktuk_detect_started.csv: when a finding is written, the search adds a row with the origin and the time (outputlookup append=t); every run first reads the rows of the last 30 minutes (inputlookup, where at>now()-1800) and writes nothing for an origin it finds there. The finding is written to index tuktukpay, and the agent console poller reads it within 60 seconds. In the example, run 1 builds 75 rows, 2 older flagged rows are not kept, and 7 flagged rows on three services become one finding with origin acquirer-sim, which is also noted in the file. Run 2, two minutes later, reads a window that has moved by 2 minutes, flags the same services, picks acquirer-sim again, finds it in the file written 2 minutes ago, and writes nothing.');
+  const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  const RUN = 15.2;                               // one 2-minute gap between runs takes 15.2 s of animation
+
+  // ---- title
+  F.dot(49, 43, C.teal);
+  F.text(68, 51, 'Findings · how 15 minutes of data become one model finding', { size: 23, w: 700, fill: C.ink });
+  F.text(40, 80, 'Runs inside Splunk Enterprise on EC2 (Elastic Compute Cloud). Example: the Act 1 fault; the flags and row counts shown are an example.', { size: 14.5 });
+
+  // ---- row A: sources, feature table, scheduler
+  F.rect(40, 100, 290, 86, { rx: 12, fill: C.purpleTint, stroke: C.purpleEdge });
+  F.text(56, 124, 'Splunk Observability Cloud', { size: 15.5, w: 700, fill: C.purpleDark });
+  F.text(56, 143, '4 metric programs, 1-minute points', { size: 13 });
+  const p1 = F.pill(56, 151, '| sim flow', 'purple'); F.text(56 + p1.w + 10, 169, 'nothing is stored', { size: 13 });
+  F.rect(40, 196, 290, 86, { rx: 12, fill: C.tealTint, stroke: C.tealEdge });
+  F.text(56, 220, 'Splunk Enterprise', { size: 15.5, w: 700, fill: C.tealDark });
+  F.text(56, 239, 'app logs, counted per minute', { size: 13 });
+  F.pill(56, 247, 'index=tuktukpay', 'teal');
+
+  F.text(400, 114, 'feature table · 1 square = 1 row (one service, one minute)', { size: 15, w: 700, fill: C.ink });
+  F.text(874, 132, 'only flags from the last 3 full min are kept', { size: 13, anchor: 'end' });
+  const SV = ['checkout-api', 'payment-router', 'acquirer-sim', 'ledger', 'risk-engine'];
+  const GX = 514, GY = 142, CW = 21.2, RH = 22, NC = 17, cells = [];
+  SV.forEach((s, r) => {
+    F.text(506, GY + r * RH + 15, s, { size: 11, w: 700, mono: true, anchor: 'end', fill: C.ink });
+    cells.push([]);
+    for (let c = 0; c < NC; c++) cells[r].push(F.rect(GX + c * CW + 1, GY + r * RH + 1, CW - 2, RH - 2, { rx: 3, fill: '#F3F1EA' }));
+  });
+  const bracket = F.rect(GX + 12 * CW - 1, GY - 3, 3 * CW + 2, 5 * RH + 6, { rx: 5, stroke: C.ink, dash: '4 4' });
+  const winBar = F.rect(GX, 258, 15 * CW, 15, { rx: 5, fill: C.teal });
+  const winTxt = F.text(GX + 10, 269.5, 'data read · last 15 min', { size: 12, w: 700, fill: '#fff' });
+  const keepBar = F.rect(GX + 12 * CW, 278, 3 * CW, 15, { rx: 5, fill: C.tealDark });
+  const keepTxt = F.text(GX + 12 * CW - 8, 289.5, 'flags kept · last 3 full min', { size: 12, w: 700, anchor: 'end', fill: C.tealDark });
+  const nowLine = F.el('line', { x1: GX + 15 * CW, y1: 136, x2: GX + 15 * CW, y2: 297, stroke: C.ink, 'stroke-width': 2 });
+  F.text(GX + 15 * CW, 311, 'run 1', { size: 12, w: 700, anchor: 'middle', fill: C.ink }); F.text(GX + 17 * CW, 311, 'run 2', { size: 12, w: 700, anchor: 'middle', fill: C.ink });
+  F.text(400, 311, '5 services shown', { size: 12.5, fill: C.faint });
+
+  F.rect(905, 100, 155, 182, { rx: 12, fill: '#FAF9F5', stroke: C.beigeEdge });
+  F.text(919, 124, 'Splunk scheduler', { size: 15, w: 700, fill: C.ink });
+  F.text(919, 144, 'starts the saved', { size: 13 }); F.text(919, 161, 'search every 2 min', { size: 13 });
+  F.rect(919, 176, 127, 8, { rx: 4, fill: C.track });
+  const runBar = F.rect(919, 176, 0, 8, { rx: 4, fill: C.amber });
+  const runName = F.text(919, 208, 'run 1', { size: 13.5, w: 700, mono: true, fill: C.ink });
+  const runClock = F.text(919, 228, 'next run in 2:00', { size: 12.5, mono: true });
+  F.text(919, 254, 'each run looks back', { size: 12.5 }); F.text(919, 271, '15 min', { size: 12.5 });
+
+  // everything below is drawn 36 px lower than its written coordinates
+  const root = F.svg, grp = F.el('g', { transform: 'translate(0,36)' }); F.svg = grp;
+  F.arrow(889, 284, 889, 328, C.faint, 1.8);
+
+  // ---- row B: the three models
+  F.text(40, 324, '3 models in the container tuktuk-detect (Docker, 127.0.0.1:5001) · all three score every row', { size: 14, w: 700, fill: C.ink });
+  F.pill(977, 304, '| apply', 'grey');
+  function card(x, col, name, head, lines) {
+    const box = F.rect(x, 334, 326, 180, { rx: 12, fill: '#fff', stroke: col });
+    F.el('circle', { cx: x + 22, cy: 356, r: 6, fill: col });
+    F.text(x + 36, 361, name, { size: 14.5, w: 700, mono: true, fill: C.ink });
+    const status = F.text(x + 312, 361, '', { size: 11.5, w: 700, mono: true, anchor: 'end', fill: col });
+    F.text(x + 20, 386, head, { size: 15, w: 700, fill: C.ink });
+    lines.forEach((s, i) => F.text(x + 20, 409 + i * 19, s, { size: 12.5 }));
+    return { box, status };
+  }
+  const cE = card(40, M.ecod, 'det_ecod', 'a sudden jump or drop', [
+    'reads: every signal of a service', 'normal = its usual range for that service', 'flags: beyond the 99.9th percentile,', '2 minutes in a row', 'for example an error burst or a latency spike']);
+  const cS = card(387, M.seasonal, 'det_seasonal', 'wrong for this hour of the day', [
+    'reads: requests, logs, errors,', 'p90 (90th percentile) latency', 'normal = the usual value at this hour', 'flags: far from that, 2 minutes in a row', 'traffic is flagged only when it falls']);
+  const cR = card(734, M.rules, 'det_rules', 'clear yes / no tests', [
+    'more errors than the usual rate (5 or more)', 'an error type never seen in training', 'decline or mandate-block share too high', 'a service goes silent', 'a container restarts']);
+  F.arrow(170, 518, 170, 550, C.faint, 1.8);
+
+  // ---- row C: flagged services, ranker, throttle, index, console
+  F.rect(40, 552, 262, 160, { rx: 12, fill: '#FAF9F5', stroke: C.beigeEdge });
+  F.text(56, 576, 'flagged in the last 3 min', { size: 15, w: 700, fill: C.ink });
+  ['any one model', 'is enough to', 'flag a service'].forEach((s, i) => F.text(186, 609 + i * 17, s, { size: 12.5 }));
+  F.arrow(305, 632, 327, 632, C.faint, 1.8);
+
+  F.rect(330, 552, 312, 160, { rx: 12, fill: '#FAF9F5', stroke: C.beigeEdge });
+  F.text(346, 576, 'ranker: where did it start?', { size: 15, w: 700, fill: C.ink });
+  const node = (x, s) => { const r = F.rect(x, 590, 90, 24, { rx: 12, fill: '#fff', stroke: C.beigeEdge }); F.text(x + 45, 606, s, { size: 10.3, w: 700, anchor: 'middle', mono: true, fill: C.ink }); return r; };
+  const n1 = node(340, 'checkout-api'), n2 = node(444, 'payment-router'), n3 = node(548, 'acquirer-sim');
+  F.arrow(431, 602, 443, 602, C.faint, 1.6); F.arrow(535, 602, 547, 602, C.faint, 1.6);
+  const origin = F.text(593, 632, '▲ origin', { size: 12.5, w: 700, anchor: 'middle', fill: C.ink });
+  F.text(346, 664, 'origin = a flagged service', { size: 12.5 }); F.text(346, 681, 'that calls no flagged service', { size: 12.5 });
+  F.arrow(645, 632, 661, 632, C.faint, 1.8);
+
+  const gate = F.rect(664, 566, 8, 134, { rx: 4, fill: C.slate }); F.el('circle', { cx: 668, cy: 562, r: 5, fill: C.slate });
+  F.text(668, 549, 'throttle', { size: 12.5, w: 700, anchor: 'middle', fill: C.grey });
+  F.arrow(677, 632, 697, 632, C.faint, 1.8);
+
+  F.rect(700, 552, 162, 160, { rx: 12, fill: C.tealTint, stroke: C.tealEdge });
+  F.text(714, 576, 'Splunk Enterprise', { size: 14, w: 700, fill: C.tealDark });
+  F.text(714, 594, 'finding is written to', { size: 12.5 });
+  F.pill(707, 602, 'index=tuktukpay', 'teal');
+  F.arrow(865, 632, 887, 632, C.faint, 1.8);
+
+  F.rect(890, 552, 170, 160, { rx: 12, stroke: C.beigeEdge, dash: '5 6' });
+  F.text(904, 576, 'agent console', { size: 14, w: 700, fill: C.ink });
+  F.text(904, 594, 'poller asks every 60 s', { size: 12.5 });
+  F.pill(897, 602, 'splunk_run_query', 'grey');
+  F.text(904, 703, 'live for 600 s → grouping', { size: 12 });
+
+  // ---- row D: what is not used, and the throttle's memory
+  F.rect(40, 748, 380, 108, { rx: 12, fill: C.redTint, stroke: C.redEdge });
+  F.text(60, 772, 'not kept · flagged over 3 min ago', { size: 16, w: 700, fill: C.redDark });
+  F.text(194, 801, 'older minutes are context,', { size: 13, fill: C.redDark });
+  F.text(194, 819, 'only the newest 3 count', { size: 13, fill: C.redDark });
+  F.rect(440, 748, 320, 108, { rx: 12, fill: '#FAF9F5', stroke: C.beigeEdge });
+  F.pill(452, 758, 'tuktuk_detect_started.csv', 'grey');
+  F.text(456, 806, 'throttle memory · one row per finding', { size: 12.5 });
+  const memBox = F.rect(450, 815, 300, 26, { rx: 6, fill: '#fff', stroke: C.beigeEdge });
+  const memRow = F.text(460, 833, '(empty)', { size: 12.5, w: 700, mono: true, fill: C.faint });
+  F.el('line', { x1: 668, y1: 702, x2: 668, y2: 746, stroke: C.faint, 'stroke-width': 1.6, 'stroke-dasharray': '4 4' });
+  const memWrite = F.text(658, 730, 'outputlookup append=t  → adds a row', { size: 12, w: 700, mono: true, anchor: 'end', fill: C.tealDark });
+  const memRead = F.text(658, 730, 'inputlookup | where at>now()-1800', { size: 12, w: 700, mono: true, anchor: 'end', fill: C.redDark });
+  F.rect(780, 748, 280, 108, { rx: 12, fill: C.redTint, stroke: C.redEdge });
+  F.text(796, 772, 'held back at the throttle', { size: 16, w: 700, fill: C.redDark });
+  F.text(926, 801, 'same origin,', { size: 13, fill: C.redDark });
+  F.text(926, 819, 'under 30 min ago', { size: 13, fill: C.redDark });
+  F.text(796, 844, 'nothing is written to the index', { size: 12.5, fill: C.redDark });
+
+  // ---- row E: the count
+  F.text(550, 884, 'in run 1 of this example: 5 services × 15 minutes = 75 rows', { size: 15, anchor: 'middle' });
+  F.rect(40, 896, 1020, 18, { rx: 9, fill: C.track });
+  const sK = F.rect(40, 896, 0, 18, { rx: 9, fill: C.purple }), sO = F.rect(40, 896, 0, 18, { rx: 0, fill: C.red }), sN = F.rect(40, 896, 0, 18, { rx: 0, fill: '#CFCBBF' });
+  F.text(40, 938, '7 flagged rows kept → 3 services → 1 finding', { size: 14, fill: C.purpleDark });
+  F.text(420, 938, '2 flagged rows too old', { size: 14, fill: C.redDark });
+  F.text(1060, 938, '66 rows look normal', { size: 14, anchor: 'end' });
+  F.text(550, 974, 'three models, any one can flag · deepest flagged service = origin · one finding per origin per 30 min', { size: 15.5, w: 700, anchor: 'middle', fill: C.ink });
+  [['det_ecod', M.ecod, 46], ['det_seasonal', M.seasonal, 142], ['det_rules', M.rules, 268]].forEach(a => { F.el('circle', { cx: a[2], cy: 1004, r: 6, fill: a[1] }); F.text(a[2] + 12, 1008.5, a[0], { size: 12.5, w: 700, mono: true, fill: C.ink }); });
+  F.text(368, 1008.5, 'ECOD = Empirical-Cumulative-distribution-based Outlier Detection', { size: 13 });
+  F.text(1060, 1008.5, '2 min between runs ≈ 50 s here', { size: 13, anchor: 'end' });
+
+  // ---- short-lived captions: one row under the table, one row under the models
+  const cap = (y, s, col) => F.text(550, y, s, { size: 13, w: 700, anchor: 'middle', fill: col || C.ink });
+  const k = {
+    join: cap(300, 'metrics and log counts are joined into one table'),
+    send: cap(300, 'all 75 rows go to the container'),
+    rules: cap(300, 'det_rules: far more errors than usual on acquirer-sim', M.rules),
+    ecod: cap(300, 'det_ecod: error share and latency jump on payment-router', M.ecod),
+    seas: cap(300, 'det_seasonal: checkout-api is off for this hour of the day', M.seasonal),
+    old: cap(300, 'flags older than 3 min are not kept', C.redDark),
+    run2: cap(300, 'run 2, two minutes later: the window has moved 2 min, the fault is still there'),
+    three: cap(532, '3 services are flagged in the last 3 min'),
+    deep: cap(532, 'the other two call a flagged service; acquirer-sim does not → origin'),
+    pass: cap(532, 'first finding for this origin → passes the throttle', C.tealDark),
+    poll: cap(532, 'the poller picks it up within 60 s', C.tealDark),
+    note: cap(532, 'the origin and the time are noted in the file', C.tealDark),
+    ask: cap(532, 'run 2 picks acquirer-sim again, then reads the file: written in the last 30 min?', C.redDark),
+    held: cap(532, 'yes, 2 min ago → run 2 writes nothing', C.redDark),
+  };
+
+  // ---- flags: [row, column, model, time]
+  const FL = [[2, 12, 'rules', 4.8], [2, 13, 'rules', 5.0], [2, 14, 'rules', 5.2],
+    [1, 13, 'ecod', 5.8], [1, 14, 'ecod', 6.0], [3, 4, 'ecod', 6.2], [3, 5, 'ecod', 6.35],
+    [0, 13, 'seasonal', 6.8], [0, 14, 'seasonal', 7.0]];
+
+  // run 2 reads two new minutes; the fault is still there
+  const FLALL = FL.concat([[2, 15, 'rules', RUN + .6], [2, 16, 'rules', RUN + .75], [1, 15, 'ecod', RUN + .6], [1, 16, 'ecod', RUN + .75], [0, 15, 'seasonal', RUN + .6], [0, 16, 'seasonal', RUN + .75]]);
+
+  // ---- moving units (created last so nothing hides them)
+  F.svg = root;
+  const dots = [];
+  for (let i = 0; i < 10; i++) { const top = i % 2 === 0; dots.push({ g: F.chip('', top ? C.purple : C.teal, 10, 10), t0: 0.3 + i * 0.28, y0: top ? 138 : 234 }); }
+  F.svg = grp;
+  const flagged = [
+    { g: F.chip('acquirer-sim', M.rules, 0, 0, 'det_rules'), pts: [[8.7, 56, 588]] },
+    { g: F.chip('payment-router', M.ecod, 0, 0, 'det_ecod'), pts: [[9.0, 56, 628]] },
+    { g: F.chip('checkout-api', M.seasonal, 0, 0, 'det_seasonal'), pts: [[9.3, 56, 668]] },
+  ];
+  const oldChip = F.chip('ledger', C.red, 0, 0, 'det_ecod');
+  const find1 = F.chip('acquirer-sim', C.teal, 0, 0, 'model finding');
+  const find2 = F.chip('acquirer-sim', C.teal, 0, 0, 'model finding');
+
+  const win = (t, a, b) => Math.min(F.seg(t, a, a + .25), 1 - F.seg(t, b - .3, b));
+  const between = (t, a, b) => t >= a && t < b;
+  function lit(c, on) { c.box.setAttribute('stroke-width', on ? 3.5 : 1.5); }
+  function nodeLit(n, col, on) { n.setAttribute('stroke', on ? col : C.beigeEdge); n.setAttribute('stroke-width', on ? 3 : 1.5); }
+
+  F.run(function (t) {
+    // the table fills, one minute column at a time; run 2 re-reads it
+    const run2 = t >= RUN + .5, slide = 2 * F.ease(F.seg(t, RUN, RUN + .5)), keepFrom = run2 ? 14 : 12;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < NC; c++) {
+      const cell = cells[r][c], have = c < 15 ? t >= 0.4 + c * 0.2 : run2;
+      let fill = have ? '#D9D5C8' : (c < 15 ? '#F3F1EA' : '#FFFFFF');
+      FLALL.forEach(f => { if (f[0] === r && f[1] === c && t >= f[3]) fill = (c < keepFrom && t >= 8.3) ? C.redEdge : M[f[2]]; });
+      cell.setAttribute('fill', fill); cell.setAttribute('opacity', c < Math.round(slide) ? .35 : 1);
+      cell.setAttribute('stroke', c >= 15 && !have ? '#C9C5B8' : 'none'); cell.setAttribute('stroke-width', 1);
+    }
+    const gx = GX + slide * CW;                    // the 15-minute window moves 2 minutes to the right for run 2
+    winBar.setAttribute('x', gx); winTxt.setAttribute('x', gx + 10); keepBar.setAttribute('x', gx + 12 * CW); keepTxt.setAttribute('x', gx + 12 * CW - 8);
+    bracket.setAttribute('x', gx + 12 * CW - 1); nowLine.setAttribute('x1', gx + 15 * CW); nowLine.setAttribute('x2', gx + 15 * CW);
+    dots.forEach(d => F.place(d.g, t, [[d.t0, 332, d.y0], [d.t0 + .9, 392, 192]], [d.t0 + .75, d.t0 + .9]));
+    bracket.setAttribute('stroke-width', between(t, 7.8, 9.4) ? 3 : 1.5); bracket.setAttribute('stroke-dasharray', between(t, 7.8, 9.4) ? 'none' : '4 4');
+    // the scheduler clock: time to the next run
+    const run = t < RUN ? 1 : 2, p = F.clamp((t < RUN ? t : t - RUN) / RUN);
+    runBar.setAttribute('width', (127 * p).toFixed(1)); runName.textContent = 'run ' + run; runClock.textContent = 'next run in ' + mmss(120 * (1 - p));
+    // the models
+    const again = between(t, RUN + .6, RUN + 1.4);
+    lit(cR, between(t, 4.8, 5.8) || again); lit(cE, between(t, 5.8, 6.8) || again); lit(cS, between(t, 6.8, 7.8) || again);
+    cR.status.textContent = t >= 5.2 ? 'flags acquirer-sim' : ''; cE.status.textContent = t >= 6.0 ? 'flags payment-router' : ''; cS.status.textContent = t >= 7.0 ? 'flags checkout-api' : '';
+    // kept flags become flagged services; the old one is set aside
+    flagged.forEach(u => F.place(u.g, t, u.pts));
+    F.place(oldChip, t, [[8.6, 60, 786]]);
+    // the ranker
+    nodeLit(n1, M.seasonal, t >= 9.6); nodeLit(n2, M.ecod, t >= 10.0); nodeLit(n3, M.rules, t >= 10.4);
+    F.show(origin, F.seg(t, 10.9, 11.1));
+    // finding 1 passes the throttle, is written, and is picked up; finding 2 is held back
+    F.place(find1, t, [[11.4, 534, 640], [12.5, 722, 650], [13.4, 722, 650], [14.2, 916, 650]]);
+    F.place(find2, t, [[16.6, 534, 640], [17.4, 546, 640], [18.5, 546, 640], [18.7, 532, 646], [19.5, 796, 786]]);
+    gate.setAttribute('fill', between(t, 18.3, 18.9) ? C.red : C.slate);
+    // the throttle's memory: run 1 adds a row, run 2 reads it
+    const has = t >= 12.5;
+    memRow.textContent = has ? ('acquirer-sim · written ' + (t >= RUN ? '2' : '0') + ' min ago') : '(empty)';
+    memRow.setAttribute('fill', has ? (between(t, 17.6, 19.4) ? C.redDark : C.ink) : C.faint);
+    memBox.setAttribute('stroke', between(t, 12.3, 13.6) ? C.teal : between(t, 17.6, 19.4) ? C.red : C.beigeEdge); memBox.setAttribute('stroke-width', between(t, 12.3, 13.6) || between(t, 17.6, 19.4) ? 3 : 1.5);
+    F.show(memWrite, win(t, 12.2, 14.4)); F.show(memRead, win(t, 17.4, 19.6));
+    // the count
+    const kept = t >= 9.3 ? 7 : 0, old = t >= 8.6 ? 2 : 0, norm = t >= 7.7 ? 66 : 0, u = 1020 / 75;
+    sK.setAttribute('width', kept * u); sO.setAttribute('x', 40 + kept * u); sO.setAttribute('width', old * u);
+    sN.setAttribute('x', 40 + (kept + old) * u); sN.setAttribute('width', norm * u); sN.setAttribute('rx', kept + old + norm >= 75 ? 9 : 0);
+    // captions
+    F.show(k.join, win(t, 0.4, 3.4)); F.show(k.send, win(t, 3.5, 4.7)); F.show(k.rules, win(t, 4.8, 5.8)); F.show(k.ecod, win(t, 5.8, 6.8));
+    F.show(k.seas, win(t, 6.8, 7.8)); F.show(k.old, win(t, 7.8, 9.5)); F.show(k.run2, win(t, RUN, 18.2));
+    F.show(k.three, win(t, 8.6, 9.5)); F.show(k.deep, win(t, 9.6, 11.3)); F.show(k.pass, win(t, 11.4, 12.5)); F.show(k.note, win(t, 12.5, 13.6)); F.show(k.poll, win(t, 13.6, 15.1)); F.show(k.ask, win(t, 16.6, 18.4)); F.show(k.held, win(t, 18.4, 22.6));
+  });
+})();
+</script>
+<script>(function(){var h=document.querySelector('[data-crop-top]');if(!h)return;var f=document.getElementById('fig'),v=f.getAttribute('viewBox').split(' ').map(Number),c=+h.getAttribute('data-crop-top');f.setAttribute('viewBox','0 '+c+' '+v[2]+' '+(v[3]-c));})();</script>
+</main></body></html>

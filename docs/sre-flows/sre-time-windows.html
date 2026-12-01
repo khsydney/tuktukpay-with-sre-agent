@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time windows: from a fault to a case</title>
+<style>
+:root{--ink:#16161A;--muted:#5F5E5A;--line:#DAD6CC;--paper:#F7F6F2;--card:#FFFFFF;--accent:#12805F}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 48px}
+.press .kicker{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:13px;font-weight:600;color:var(--accent)}
+.press .kicker::before{content:"";width:28px;height:2px;background:var(--accent)}
+.press h1{font-family:inherit;font-weight:700;font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;max-width:900px;text-wrap:balance}
+.press .standfirst{font-size:19px;line-height:1.5;color:#3A3A3F;max-width:860px;margin:0 0 14px}
+.press .meta{font-size:13px;color:var(--muted);margin:0 0 22px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 0 20px;overflow:hidden}
+.keys div{padding:14px 18px;border-right:1px solid var(--line)} .keys div:last-child{border-right:0}
+.keys b{display:block;font-family:inherit;font-weight:700;font-size:26px;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums} .keys span{font-size:13px;color:var(--muted)}
+figure.fig{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.wrap{overflow-x:auto;padding:6px 8px 0} svg{display:block;width:100%;min-width:860px;height:auto}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:12px 18px;border-top:1px solid var(--line);background:#FBFAF7;color:var(--muted);font-size:14px}
+.ctl label{display:flex;align-items:center;gap:8px} .ctl .grow{flex:1 1 260px} .ctl input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+button,select{font:inherit;font-weight:600;color:var(--ink);background:#fff;border:1px solid #B5B1A6;border-radius:8px;padding:6px 14px;cursor:pointer}
+button{min-width:84px} button:hover,select:hover{border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,.wrap:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+figcaption{font-size:13px;color:var(--muted);padding:10px 18px 14px;border-top:1px solid var(--line)}
+.note{margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:#3A3A3F;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
+.note p{margin:0} .note b{color:var(--ink)} .note .by{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin-top:6px}
+@media (max-width:760px){.keys{grid-template-columns:repeat(2,minmax(0,1fr))} .keys div:nth-child(2){border-right:0} .keys div:nth-child(-n+2){border-bottom:1px solid var(--line)} .press h1{font-size:30px} .note{grid-template-columns:1fr}}
+@media print{html,body{background:#fff} .ctl{display:none} main{padding:0}}
+</style></head><body><main>
+<header class="press" data-crop-top="94">
+<p class="kicker">TukTukPay workshop · explainer</p>
+<h1>From a fault to a case: every time window on the way</h1>
+<p class="standfirst">How far back each step looks, how often it runs, and how long things wait or count, from the saved search on Splunk Enterprise to a case on the agent console.</p>
+<p class="meta">Updated 1 Dec 2026 · Example with automatic start on (it is off in the kit today)</p>
+<div class="keys" aria-label="Key numbers">
+<div><b>15 min</b><span>of data read by each run, every 2 min</span></div>
+<div><b>3 min</b><span>newest minutes that decide a finding</span></div>
+<div><b>60 s</b><span>a group waits for related signals</span></div>
+<div><b>30 min</b><span>before the same finding is written again</span></div>
+</div>
+</header>
+
+<figure class="fig">
+<div class="wrap" tabindex="0" aria-label="Time windows: from a fault to a case, scrollable"><svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="ctl">
+<button id="play" type="button">Pause</button>
+<label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+<label class="grow">Step through <input id="scrub" type="range" min="0" max="15" step="0.05" value="0" aria-label="Position in the animation, in seconds"></label>
+</div>
+<figcaption>Use Pause, Speed and Step through to follow one signal at a time. Colours: teal is Splunk Enterprise, purple is Splunk Observability Cloud, grey is the agent console on the laptop, amber is waiting.</figcaption>
+</figure>
+<noscript><p>Time windows: from a fault to a case. This diagram needs JavaScript to draw.</p></noscript>
+
+<script>/* Tiny engine for "units moving through a mechanism" diagrams.
+   A scene builds static SVG once, then draw(t) places everything for time t (seconds, 0..L).
+   window.setT(t) freezes the loop at t (used to export frames). */
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const SANS = "Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace";
+  const C = { ink: '#1B1B1F', grey: '#5F5E5A', faint: '#8A8880', track: '#ECEAE3', beige: '#EFEDE6', beigeEdge: '#C9C5B8',
+    purple: '#6A62D2', purpleDark: '#3C3489', purpleTint: '#ECEBFB', purpleEdge: '#A9A5E8',
+    teal: '#12805F', tealDark: '#085041', tealTint: '#E1F4EC', tealEdge: '#7CCBB0',
+    red: '#E24B4A', redDark: '#791F1F', redTint: '#FDEAEA', redEdge: '#E9A3A3',
+    amber: '#EF9F27', orangeTint: '#FBEBD6', orangeEdge: '#D9A860', slate: '#6B6880', white: '#FFFFFF' };
+  const F = { C, SANS, MONO };
+  F.init = function (id, W, H, L, title, desc) {
+    const svg = document.getElementById(id);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('font-family', SANS);
+    F.svg = svg; F.L = L;
+    const t = document.createElementNS(NS, 'title'); t.textContent = title; svg.appendChild(t);
+    const d = document.createElementNS(NS, 'desc'); d.textContent = desc; svg.appendChild(d);
+    F.el('rect', { x: 0, y: 0, width: W, height: H, fill: '#FFFFFF' });
+    return svg;
+  };
+  F.el = function (tag, a, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]);
+    if (text != null) e.textContent = text;
+    (parent || F.svg).appendChild(e); return e;
+  };
+  F.text = function (x, y, s, o) {
+    o = o || {};
+    return F.el('text', { x, y, 'font-size': o.size || 15, 'font-weight': o.w || 400, fill: o.fill || C.grey,
+      'text-anchor': o.anchor || 'start', 'font-family': o.mono ? MONO : SANS }, o.parent, s);
+  };
+  F.rect = function (x, y, w, h, o) {
+    o = o || {};
+    const a = { x, y, width: w, height: h, rx: o.rx == null ? 10 : o.rx, fill: o.fill || 'none' };
+    if (o.stroke) { a.stroke = o.stroke; a['stroke-width'] = o.sw || 1.5; }
+    if (o.dash) a['stroke-dasharray'] = o.dash;
+    return F.el('rect', a, o.parent);
+  };
+  F.dot = (x, y, col) => F.el('circle', { cx: x, cy: y, r: 9, fill: col });
+  // code-name pill: bold monospace on a tint, like a metric name pinned to the stage it measures
+  F.pill = function (x, y, s, kind, parent) {
+    const k = { purple: [C.purpleTint, C.purpleEdge, C.purpleDark], teal: [C.tealTint, C.tealEdge, C.tealDark],
+      red: ['#F9CFCF', C.redEdge, C.redDark], grey: ['#F1EFE8', C.beigeEdge, C.ink] }[kind || 'grey'];
+    const w = s.length * 8.15 + 26, g = F.el('g', {}, parent);
+    F.el('rect', { x, y, width: w, height: 27, rx: 13.5, fill: k[0], stroke: k[1], 'stroke-width': 1.2 }, g);
+    F.el('text', { x: x + w / 2, y: y + 18.5, 'font-size': 13.5, 'font-weight': 700, fill: k[2], 'text-anchor': 'middle', 'font-family': MONO }, g, s);
+    return { g, w };
+  };
+  // a moving unit that carries a short label
+  F.chip = function (label, col, w, h, sub) {   // sub: optional second line (for example the detector's name)
+    w = w || 118; h = h || (sub ? 34 : 24);
+    const g = F.el('g', { opacity: 0 });
+    F.el('rect', { x: 0, y: 0, width: w, height: h, rx: 6, fill: col }, g);
+    if (label) F.el('text', { x: w / 2, y: sub ? 14.5 : h / 2 + 4.2, 'font-size': 11.5, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle', 'font-family': MONO }, g, label);
+    if (sub) F.el('text', { x: w / 2, y: 27.5, 'font-size': 10, 'font-weight': 500, fill: '#fff', 'text-anchor': 'middle', 'font-family': MONO }, g, sub);
+    return g;
+  };
+  F.arrow = function (x1, y1, x2, y2, col, sw) {
+    const g = F.el('g', {}), a = Math.atan2(y2 - y1, x2 - x1), s = 8;
+    const ln = F.el('line', { x1, y1, x2: x2 - Math.cos(a) * 4, y2: y2 - Math.sin(a) * 4, stroke: col || C.grey, 'stroke-width': sw || 1.8, 'stroke-linecap': 'round' }, g);
+    const hd = F.el('polygon', { points: `${x2},${y2} ${x2 - Math.cos(a - .5) * s},${y2 - Math.sin(a - .5) * s} ${x2 - Math.cos(a + .5) * s},${y2 - Math.sin(a + .5) * s}`, fill: col || C.grey }, g);
+    return { g, ln, hd };
+  };
+  F.clamp = (v, a, b) => Math.max(a == null ? 0 : a, Math.min(b == null ? 1 : b, v));
+  F.ease = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+  F.seg = (t, a, b) => F.clamp((t - a) / (b - a));
+  // position along timed waypoints [[time, x, y], ...]
+  F.along = function (t, pts) {
+    if (t <= pts[0][0]) return { x: pts[0][1], y: pts[0][2] };
+    for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) {
+      const p = F.ease(F.seg(t, pts[i - 1][0], pts[i][0]));
+      return { x: pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * p, y: pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * p };
+    }
+    const l = pts[pts.length - 1]; return { x: l[1], y: l[2] };
+  };
+  F.place = function (g, t, pts, fade) {
+    const p = F.along(t, pts); let o = F.seg(t, pts[0][0] - .3, pts[0][0]);
+    if (fade) o *= 1 - F.seg(t, fade[0], fade[1]);
+    g.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`); g.setAttribute('opacity', o.toFixed(2));
+  };
+  F.show = (e, on) => e.setAttribute('opacity', typeof on === 'number' ? on.toFixed(2) : (on ? 1 : 0));
+  F.BASE = 0.3;                                   // normal (1×) playback: 30% of the first version's speed
+  F.run = function (draw) {
+    let manual = false, playing = true, last = performance.now(), held = 0, speed = 1;
+    const btn = document.getElementById('play'), sp = document.getElementById('speed'), sc = document.getElementById('scrub');
+    const label = () => { if (btn) btn.textContent = playing ? 'Pause' : 'Play'; };
+    window.setT = v => { manual = true; draw(v); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; held = F.L - .05; }
+    label();
+    if (btn) btn.addEventListener('click', () => { playing = !playing; label(); });
+    if (sp) sp.addEventListener('change', () => { speed = parseFloat(sp.value) || 1; });
+    if (sc) { sc.max = F.L; sc.addEventListener('input', () => { held = parseFloat(sc.value); playing = false; label(); }); }
+    (function frame(now) {
+      const dt = Math.min((now - last) / 1000, .25); last = now;
+      if (!manual) {
+        if (playing) { held = (held + dt * speed * F.BASE) % F.L; if (sc) sc.value = held.toFixed(2); }
+        draw(held);
+      }
+      requestAnimationFrame(frame);
+    })(performance.now());
+  };
+  window.Flow = F;
+})();
+</script>
+<script>(function () {
+  const F = Flow, C = F.C, W = 1100, H = 1260, L = 28;
+  const FAULT = '#EFA9A9', LAPTOP = '#6B6880', LAPTOP_TINT = '#E4E2EC', GUIDE = '#B9B6AA';
+  F.init('fig', W, H, L, 'Time windows: from data to finding to case',
+    'Four timelines show every time window between a fault and a case. Parts 1 and 4 share one time axis, 16 pixels per minute, so the moment the finding is written sits at the same place in both; parts 2 and 3 between them are a zoom into the 3 minutes after the finding and share one seconds axis. Part 1, detection on Splunk Enterprise: the saved search runs every 2 minutes, reads the last 15 minutes of data in 1-minute rows, keeps only flags from the last 3 full minutes, and reads its throttle memory for the last 30 minutes. The rows are three services from one real finding of 22 November, each with the metric that was unusual and the model that flagged it: acquirer-sim log volume and payment-router memory share of limit by ecod, checkout-api 90th percentile latency by seasonal. The fault starts one minute before run 1; run 1 writes nothing because the ecod and seasonal models need 2 minutes in a row; run 2, two minutes later, writes a finding 3 minutes after the fault started; run 3 flags it again but writes nothing because the same origin wrote a finding in the last 30 minutes. Part 2, signals reach the laptop: the findings poller asks Splunk Enterprise every 60 seconds and picks the finding up 35 seconds after it was written; the incidents poller asks Splunk Observability Cloud every 20 seconds, so each detector alert is picked up at most 20 seconds after it fires; four alerts fire: one on another service (service-y) at 22 seconds, payment-router error rate above 5% at 48 seconds, one on a third service (service-x) at 72 seconds, and payment-router 90th percentile latency above 1 second at 105 seconds; the payment-router error-rate alert is also seen a second time at the poll at 140 seconds, and the next run of the saved search writes a finding only about shopping-agent at 120 seconds, seen at 155 seconds. The finding is shown travelling from part 1 to the start of its lane. Part 3, grouping on the laptop: the finding starts group 1 and a 60-second wait at 35 seconds; the first alert is on the same call path and joins at 60 seconds; case 1 opens at 95 seconds; the alert at 80 seconds is on another service, starts group 3 with its own 60-second wait, and case 2 opens at 140 seconds; the last alert arrives at 120 seconds, is related to case 1, and is added to that open case. Two ways a signal makes no case are shown as well. Dropped after the wait: the service-y alert starts group 2 at 40 seconds, clears during its 60-second wait, and the group is dropped at 100 seconds, while only one case is open, so the limit of 2 open cases is not the reason; with 2 cases open a ready group is not dropped, it waits for a free slot. Ignored on arrival: the payment-router alert seen again at 140 seconds is ignored because case 1 already has it, and the shopping-agent finding at 155 seconds is ignored because a signal only about shopping-agent cannot start a case. Part 4, four timers that start after the finding: a finding stays usable for 10 minutes; the same problem cannot open a second case for 15 minutes; the case takes new related signals for 30 minutes and holds one of the two case slots; and Splunk does not write the same finding again for 30 minutes.');
+  const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  const halo = e => { e.setAttribute('paint-order', 'stroke'); e.setAttribute('stroke', '#fff'); e.setAttribute('stroke-width', 5); return e; };
+  // one time axis for parts 1 and 4: minutes relative to run 1; the finding is written at run 2 (+2 min)
+  const X = m => 210 + (m + 15) * 16;
+  const XF = X(2);                                 // x of "finding written"
+
+  // ---- title
+  F.dot(49, 43, C.teal);
+  F.text(68, 51, 'Time windows · from data to finding to case', { size: 23, w: 700, fill: C.ink });
+  F.text(40, 80, 'How far back each step looks, how often it runs, and how long things wait or count. Example with automatic start on (it is off today).', { size: 14.5 });
+
+  // ---- zoom guides (drawn first, so they sit behind everything): part 1 → parts 2 and 3 → part 4
+  const guide = (x1, y1, x2, y2) => F.el('line', { x1, y1, x2, y2, stroke: GUIDE, 'stroke-width': 1.4, 'stroke-dasharray': '5 5' });
+  guide(XF, 322, 210, 372); guide(X(5), 322, 1040, 372);
+  guide(210, 878, XF, 930); guide(1040, 878, X(5), 930);
+
+  // =================== 1 · detection: each run looks back ===================
+  F.text(40, 118, '1 · Detection on Splunk Enterprise · each run looks back', { size: 17, w: 700, fill: C.ink });
+  const SVB = [['acquirer-sim (ecod)', 'log volume', -1], ['payment-router (ecod)', 'memory % of limit', -1], ['checkout-api (seasonal)', '90th percentile latency', 0]];
+  const cellsB = SVB.map((sv, r) => {
+    const y = 138 + r * 28;
+    F.text(202, y + 9, sv[0], { size: 11.5, w: 700, mono: true, anchor: 'end', fill: C.ink });
+    F.text(202, y + 21, sv[1], { size: 11.5, anchor: 'end' });
+    const row = []; for (let i = 0; i < 20; i++) row.push(F.rect(X(i - 15) + 1, y, 14, 22, { rx: 2.5, fill: '#D9D5C8', stroke: '#C9C5B8', sw: 1 }));
+    return row;
+  });
+  [[-15, '-15 min'], [-10, '-10'], [-5, '-5']].forEach(a => F.text(X(a[0]), 234, a[1], { size: 12 }));
+  F.text(X(0) + 4, 234, 'run 1', { size: 12, w: 700, anchor: 'end', fill: C.ink });
+  F.text(X(2), 234, '2', { size: 12, w: 700, anchor: 'middle', fill: C.ink }); F.text(X(4), 234, '3', { size: 12, w: 700, anchor: 'middle', fill: C.ink });
+  const b1 = F.rect(210, 244, 240, 18, { rx: 5, fill: C.teal });
+  const b1t = F.text(220, 257, 'data read · last 15 min', { size: 12.5, w: 700, fill: '#fff' });
+  const b2 = F.rect(210, 270, 48, 18, { rx: 5, fill: C.tealDark });
+  const b2t = F.text(210, 283, 'flags kept · last 3 full min', { size: 12.5, w: 700, anchor: 'end', fill: C.tealDark });
+  const b3 = F.rect(210, 296, 240, 18, { rx: 5, fill: C.tealTint, stroke: C.tealEdge, sw: 1.2 });
+  F.text(220, 309, '← throttle memory · 30 min', { size: 12.5, w: 700, fill: C.tealDark });
+  const nowB = [F.el('line', { x1: X(0), y1: 132, x2: X(0), y2: 220, stroke: C.ink, 'stroke-width': 2 }), F.el('line', { x1: X(0), y1: 240, x2: X(0), y2: 320, stroke: C.ink, 'stroke-width': 2 })];
+  F.text(570, 146, 'runs every 2 min · one run takes about 16 s · 1 square = 1 minute of one service', { size: 12.5 });
+  F.text(570, 163, 'rows: three services of one real finding (22 Nov) and their unusual metric', { size: 12.5 });
+  const runT = F.text(570, 196, '', { size: 15.5, w: 700, fill: C.ink });
+  const runL = [F.text(570, 218, '', { size: 13 }), F.text(570, 236, '', { size: 13 }), F.text(570, 254, '', { size: 13 })];
+  const RUNS = [
+    ['run 1', 'only 1 unusual minute so far', 'ecod and seasonal need 2 min in a row', '→ no flag, nothing written'],
+    ['run 2 · 2 min later', '2 or 3 unusual minutes on each service', '→ all three flagged → 1 finding written,', '3 min after the fault started'],
+    ['run 3 · 4 min later', 'flagged again, same origin', 'it wrote a finding 2 min ago (under 30 min)', '→ nothing written'],
+  ];
+  F.text(570, 300, 'throttle memory: same origin in the last 30 min → no new finding', { size: 12.5 });
+
+  // =================== 2 · zoom: signals reach the laptop ===================
+  halo(F.text(40, 356, '2 · Zoom into the 3 minutes after the finding · signals reach the laptop', { size: 17, w: 700, fill: C.ink }));
+  const xC = s => 210 + s * 4.6111;
+  const clockC = F.text(210, 378, '', { size: 12.5, w: 700, mono: true, fill: C.ink });
+  function ticks(y, list, col) { F.el('line', { x1: 210, y1: y, x2: 1040, y2: y, stroke: C.track, 'stroke-width': 3 }); list.forEach(s => F.el('line', { x1: xC(s), y1: y - 7, x2: xC(s), y2: y + 7, stroke: col, 'stroke-width': 3, 'stroke-linecap': 'round' })); }
+  const LA = 426, LB = 478;                         // the two lanes; chips sit on top of them
+  F.text(40, 398, 'model finding', { size: 12.5, w: 700, fill: C.tealDark }); F.text(40, 413, 'from Splunk Enterprise', { size: 12 }); F.text(40, 428, 'poller asks every 60 s', { size: 12 });
+  ticks(LA, [35, 95, 155], C.teal);
+  const lagF = F.rect(xC(0), LA - 5, 0, 10, { rx: 4, fill: C.tealEdge });
+  const pickF = F.text(xC(35) + 10, LA - 10, 'seen at the next poll, 35 s after it was written', { size: 12, w: 700, fill: C.tealDark });
+  F.text(40, 450, 'detector alerts', { size: 12.5, w: 700, fill: C.purpleDark }); F.text(40, 465, 'from Observability Cloud', { size: 12 }); F.text(40, 480, 'poller asks every 20 s', { size: 12 });
+  ticks(LB, [0, 20, 40, 60, 80, 100, 120, 140, 160, 180], C.purple);
+  const GH = 34, CW = 98, CH = 28, CP = (GH - CH) / 2;   // lane height, box size, box inset
+  // each alert: the second it fires, the poll that sees it, and where it lands in part 3
+  const AL = [{ fire: 48, pick: 60, lane: 0, slot: xC(35) + CP + CW + 4, a: 'payment-router', b: 'error rate >5%' },
+    { fire: 72, pick: 80, lane: 2, slot: xC(80) + CP, a: 'service-x', b: 'its own detector' },
+    { fire: 105, pick: 120, lane: 0, slot: xC(95) + CP + 62 + 4, a: 'payment-router', b: 'p90 latency >1s' },
+    { fire: 22, pick: 40, lane: 1, slot: xC(40) + CP, a: 'service-y', b: 'its own detector' },
+    { fire: 132, pick: 140, lane: 3, slot: xC(140) - CW - 6, a: 'payment-router', b: 'error rate >5%' }];
+  const lagF2 = F.rect(xC(120), LA - 5, 0, 10, { rx: 4, fill: C.tealEdge });
+  AL.forEach(a => { a.lag = F.rect(xC(a.fire), LB - 5, 0, 10, { rx: 4, fill: C.purpleEdge }); });
+  F.text(1040, LB + 22, 'light bar = fired, not yet seen by the laptop · p90 = 90th percentile', { size: 11.5, anchor: 'end', fill: C.faint });
+
+  // =================== 3 · grouping on the laptop (same seconds axis) ===================
+  F.text(40, 518, '3 · Grouping on the laptop · what becomes a case, what is dropped, what is ignored', { size: 17, w: 700, fill: C.ink });
+  const GY = [546, 606, 666, 726];
+  function chipS(a, col, b) {                       // compact two-line box
+    const g = F.chip(a, col, CW, CH, b), tx = g.querySelectorAll('text');
+    g.querySelector('rect').setAttribute('rx', 5);
+    tx[0].setAttribute('font-size', 10.5); tx[0].setAttribute('y', 12);
+    if (tx[1]) { tx[1].setAttribute('font-size', 9); tx[1].setAttribute('y', 22.5); }
+    return g;
+  }
+  F.text(40, 559, 'group 1 → case 1', { size: 12.5, w: 700, fill: C.ink }); F.text(40, 575, 'signals on one call path', { size: 12 });
+  F.text(40, 614, 'group 2 → dropped', { size: 12.5, w: 700, fill: C.redDark }); F.text(40, 629, 'its alert cleared during the', { size: 12 }); F.text(40, 643, '60 s wait · a slot was free', { size: 12 });
+  F.text(40, 679, 'group 3 → case 2', { size: 12.5, w: 700, fill: C.ink }); F.text(40, 695, 'not related to group 1', { size: 12 });
+  F.text(40, 734, 'ignored on arrival', { size: 12.5, w: 700, fill: C.redDark }); F.text(40, 749, 'a case already has it, or', { size: 12 }); F.text(40, 763, 'it may not start a case', { size: 12 });
+  const gTrack = GY.map((y, i) => F.rect(210, y, 830, GH, i === 3 ? { rx: 8, fill: C.redTint, stroke: C.redEdge, sw: 1.2 } : { rx: 8, fill: C.track }));
+  const wait3 = F.rect(xC(40), GY[1], 0, GH, { rx: 8, fill: C.amber });
+  const drop3 = F.rect(xC(40), GY[1], xC(100) - xC(40), GH, { rx: 8, fill: C.redTint, stroke: C.redEdge, sw: 1.2 }); drop3.setAttribute('opacity', 0);
+  const capW3 = F.text(xC(40), 600, 'another service → its own group, its own 60 s', { size: 12, w: 700, fill: '#8A5A00' });
+  const capD3 = F.text(xC(40), 600, 'its alert cleared during the 60 s wait → dropped · not the 2-case limit: only 1 case is open', { size: 12, w: 700, fill: C.redDark });
+  const capI1 = F.text(xC(140) - CW - 16, GY[3] + 21, 'seen again at a later poll · case 1 already has it →', { size: 12, w: 700, anchor: 'end', fill: C.redDark });
+  const capI2 = F.text(1040, 720, 'only about shopping-agent · it cannot start a case ↓', { size: 12, w: 700, anchor: 'end', fill: C.redDark });
+  const wait1 = F.rect(xC(35), GY[0], 0, GH, { rx: 8, fill: C.amber }), open1 = F.rect(xC(95), GY[0], 0, GH, { rx: 8, fill: C.purpleTint, stroke: C.purpleEdge, sw: 1.2 });
+  const wait2 = F.rect(xC(80), GY[2], 0, GH, { rx: 8, fill: C.amber }), open2 = F.rect(xC(140), GY[2], 0, GH, { rx: 8, fill: C.purpleTint, stroke: C.purpleEdge, sw: 1.2 });
+  const capW1 = F.text(xC(65), 540, 'the finding starts a 60 s wait · a related alert joins', { size: 12, w: 700, anchor: 'middle', fill: '#8A5A00' });
+  const capL1 = F.text(xC(120) + 12, 540, 'later related alert → added to case 1', { size: 12, w: 700, fill: C.purpleDark });
+  const capW2 = F.text(xC(110), 660, 'another service → its own group, its own 60 s', { size: 12, w: 700, anchor: 'middle', fill: '#8A5A00' });
+  [[0, '0 s · finding written'], [60, '1 min'], [120, '2 min'], [180, '3 min']].forEach(a => F.text(xC(a[0]), 786, a[1], { size: 12, anchor: a[0] === 0 ? 'start' : a[0] === 180 ? 'end' : 'middle' }));
+  // two rule boxes under the lanes
+  F.rect(40, 798, 492, 72, { rx: 12, fill: LAPTOP_TINT, stroke: C.beigeEdge });
+  F.text(58, 820, 'How signals are grouped', { size: 15, w: 700, fill: C.ink });
+  F.text(58, 840, 'on the same call path (up to 2 hops) as a group or an open case → it joins', { size: 12.5, fill: C.ink });
+  F.text(58, 858, 'otherwise → it starts its own group, with its own 60 s wait', { size: 12.5, fill: C.ink });
+  F.rect(548, 798, 492, 72, { rx: 12, fill: C.redTint, stroke: C.redEdge });
+  F.text(566, 820, 'Also no new case', { size: 15, w: 700, fill: C.redDark });
+  F.text(566, 840, 'same problem opened a case in the last 15 min → ignored on arrival', { size: 12.5, fill: C.redDark });
+  F.text(566, 858, '2 cases already open → a ready group is not dropped, it waits for a free slot', { size: 12.5, fill: C.redDark });
+  const headC = F.el('line', { x1: 210, y1: 382, x2: 210, y2: 772, stroke: C.ink, 'stroke-width': 2 });
+
+  // part 4 and the footer are drawn 208 px lower than their written coordinates
+  const root = F.svg, g4 = F.el('g', { transform: 'translate(0,208)' }); F.svg = g4;
+  // =================== 4 · after the finding: four timers, on the same axis as part 1 ===================
+  halo(F.text(40, 704, '4 · After the finding · four timers, on the same time axis as part 1', { size: 17, w: 700, fill: C.ink }));
+  const clockD = F.text(0, 728, '', { size: 12.5, w: 700, mono: true, fill: C.ink });
+  const xD = m => XF + m * 16;                      // minutes after the finding is written
+  const ROWS = [
+    { a: 0, b: 10, col: LAPTOP, tint: LAPTOP_TINT, s: 'A finding stays usable for', d: '10 min', n: 'not in a case by then → it is dropped' },
+    { a: 1.6, b: 16.6, col: LAPTOP, tint: LAPTOP_TINT, s: 'The same problem cannot open a 2nd case for', d: '15 min', n: 'counted from when the case opens' },
+    { a: 1.6, b: 31.6, col: LAPTOP, tint: LAPTOP_TINT, s: 'The case takes new related signals for', d: '30 min', n: 'and it holds 1 of the 2 case slots' },
+    { a: 0, b: 30, col: C.teal, tint: C.tealTint, s: 'Splunk does not write this finding again for', d: '30 min', n: 'then a new one, if still flagged' },
+  ];
+  F.el('line', { x1: XF, y1: 734, x2: XF, y2: 912, stroke: C.teal, 'stroke-width': 1.5, 'stroke-dasharray': '4 4' });
+  F.el('line', { x1: xD(1.6), y1: 734, x2: xD(1.6), y2: 912, stroke: LAPTOP, 'stroke-width': 1.5, 'stroke-dasharray': '4 4' });
+  ROWS.forEach((r, i) => {
+    const y = 740 + i * 44;
+    F.text(40, y + 12, r.s, { size: 13.5, w: 700, fill: C.ink });
+    F.text(40, y + 29, r.n, { size: 12.5 });
+    F.rect(xD(r.a), y, xD(r.b) - xD(r.a), 18, { rx: 5, fill: r.tint });
+    r.bar = F.rect(xD(r.a), y, 0, 18, { rx: 5, fill: r.col });
+    r.end = F.text(xD(r.b) + 8, y + 14, r.d, { size: 14, w: 700, fill: r.col === C.teal ? C.tealDark : LAPTOP });
+  });
+  F.el('line', { x1: 210, y1: 912, x2: xD(35), y2: 912, stroke: C.beigeEdge, 'stroke-width': 1.5 });
+  for (let m = 0; m <= 35; m += 5) { F.el('line', { x1: xD(m), y1: 908, x2: xD(m), y2: 916, stroke: C.grey, 'stroke-width': 1.5 }); F.text(xD(m), 932, m === 0 ? '0' : '+' + m + (m === 35 ? ' min' : ''), { size: 12, anchor: 'middle' }); }
+  [-15, -10, -5].forEach(m => { F.el('line', { x1: X(m), y1: 908, x2: X(m), y2: 916, stroke: C.grey, 'stroke-width': 1.5 }); });
+  F.el('line', { x1: 210, y1: 922, x2: XF - 6, y2: 922, stroke: C.teal, 'stroke-width': 3 });
+  F.text(210, 938, 'the 15 min that part 1 read', { size: 12 });
+  F.text(XF, 950, 'finding written = run 2 in part 1', { size: 12.5, w: 700, anchor: 'middle', fill: C.tealDark });
+  F.text(xD(1.6) + 108, 950, '· case opens about 1.5 min later (second dashed line)', { size: 12.5, fill: LAPTOP });
+  const headD = F.el('line', { x1: XF, y1: 734, x2: XF, y2: 912, stroke: C.ink, 'stroke-width': 2 });
+
+  // ---- takeaway and legend
+  F.text(550, 982, 'reads 15 min · decides on the newest 3 · pick-up and a 60 s group wait · then four timers of 10, 15, 30 and 30 min', { size: 15.5, w: 700, anchor: 'middle', fill: C.ink });
+  F.text(550, 1004, 'parts 1 and 4 use one time axis, so the finding sits at the same place in both · parts 2 and 3 are a zoom (dashed guides) and share a seconds axis', { size: 12.5, anchor: 'middle' });
+  [[40, FAULT, 'unusual minute'], [190, C.teal, 'Splunk Enterprise · model finding'], [450, C.purple, 'Splunk Observability Cloud · detector alert'], [770, LAPTOP, 'agent console (laptop)'], [960, C.amber, 'waiting']].forEach(a => { F.rect(a[0], 1022, 14, 14, { rx: 3, fill: a[1] }); F.text(a[0] + 22, 1034, a[2], { size: 13 }); });
+
+  // ---- moving units (drawn on the page itself, above everything)
+  F.svg = root;
+  const trail = F.el('line', { x1: 0, y1: 0, x2: 0, y2: 0, stroke: C.teal, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-dasharray': '2 8', opacity: 0 });
+  const pulse = F.rect(0, 0, CW, CH, { rx: 7, stroke: C.teal, sw: 3 }); pulse.setAttribute('opacity', 0);
+  const flash = GY.map(y => { const r = F.rect(210, y, 830, GH, { rx: 8, stroke: C.ink, sw: 3 }); r.setAttribute('opacity', 0); return r; });
+  const chipB = chipS('acquirer-sim', C.teal, 'model finding');
+  const fChip = chipS('acquirer-sim', C.teal, 'model finding'), fChip2 = chipS('shopping-agent', C.teal, 'model finding');
+  AL.forEach(a => { a.chip = chipS(a.a, C.purple, a.b); });
+  const case1 = F.chip('case 1', C.purpleDark, 62, CH), case2 = F.chip('case 2', C.purpleDark, 62, CH);
+
+  const FLY = [7.6, 8.8];                           // the finding travels from part 1 to its lane in part 2
+  const tC = s => 9.2 + s / 180 * 8.0;               // parts 2 and 3: 180 s shown between t = 9.2 and 17.2
+  F.run(function (t) {
+    // ---- 1: the 15-minute window slides 2 minutes per run
+    const now = 2 * F.ease(F.seg(t, 3.0, 3.5)) + 2 * F.ease(F.seg(t, 5.6, 6.1));
+    const run = t < 3.25 ? 0 : t < 5.85 ? 1 : 2;
+    cellsB.forEach((row, r) => row.forEach((c, i) => { const m = i - 15; c.setAttribute('fill', m >= Math.round(now) ? '#FFFFFF' : m >= SVB[r][2] ? FAULT : '#D9D5C8'); }));
+    b1.setAttribute('x', X(now - 15)); b1t.setAttribute('x', X(now - 15) + 10);
+    b2.setAttribute('x', X(now - 3)); b2t.setAttribute('x', X(now - 3) - 8);
+    b3.setAttribute('width', X(now) - 210);
+    nowB.forEach(l => { l.setAttribute('x1', X(now)); l.setAttribute('x2', X(now)); });
+    runT.textContent = RUNS[run][0]; runL.forEach((e, i) => { e.textContent = RUNS[run][i + 1]; });
+    runL[2].setAttribute('fill', run === 1 ? C.tealDark : C.redDark); runL[2].setAttribute('font-weight', 700);
+    F.place(chipB, t, [[3.8, 1040 - CW, 235]]);
+    // ---- the finding leaves part 1 and lands at the start of its lane in part 2
+    const A = [1040 - CW, 235], B = [xC(0), LA - CH - 6], fp = F.ease(F.seg(t, FLY[0], FLY[1]));
+    const fx = A[0] + (B[0] - A[0]) * fp, fy = A[1] + (B[1] - A[1]) * fp - 46 * Math.sin(Math.PI * fp);
+    trail.setAttribute('x1', A[0] + CW / 2); trail.setAttribute('y1', A[1] + CH / 2); trail.setAttribute('x2', fx + CW / 2); trail.setAttribute('y2', fy + CH / 2);
+    F.show(trail, t >= FLY[0] ? 1 - F.seg(t, FLY[1], FLY[1] + .8) : 0);
+    const pp = F.seg(t, FLY[1], FLY[1] + .9), grow = 14 * pp;
+    pulse.setAttribute('x', B[0] - grow); pulse.setAttribute('y', B[1] - grow); pulse.setAttribute('width', CW + 2 * grow); pulse.setAttribute('height', CH + 2 * grow);
+    F.show(pulse, t >= FLY[1] && pp < 1 ? 1 - pp : 0);
+    // ---- 2 and 3: one playhead over the first 180 s after the finding
+    const on = t >= tC(0) - .2, s = 180 * F.seg(t, tC(0), tC(180)), onC = on && t < tC(180) + .5;
+    const span = (a, b) => on && s > a ? xC(Math.min(s, b)) - xC(a) : 0;
+    const drop = (ts, from, to) => { const p = F.ease(F.seg(t, ts, ts + .45)); return [from[0] + (to[0] - from[0]) * p, from[1] + (to[1] - from[1]) * p]; };
+    headC.setAttribute('x1', xC(s)); headC.setAttribute('x2', xC(s)); F.show(headC, onC ? 1 : 0);
+    clockC.textContent = onC ? mmss(s) : ''; clockC.setAttribute('x', xC(s) + (s > 150 ? -6 : 6)); clockC.setAttribute('text-anchor', s > 150 ? 'end' : 'start');
+    // the finding: flies in, waits for its poll, then drops into group 1
+    lagF.setAttribute('width', on ? xC(Math.min(s, 35)) - xC(0) : 0);
+    const fpos = t < FLY[1] ? [fx, fy] : drop(tC(35), B, [xC(35) + CP, GY[0] + CP]);
+    fChip.setAttribute('transform', 'translate(' + fpos[0].toFixed(1) + ',' + fpos[1].toFixed(1) + ')'); F.show(fChip, F.seg(t, FLY[0] - .1, FLY[0]));
+    F.show(pickF, F.seg(t, tC(35), tC(35) + .2));
+    // the next run of the saved search (2 min later) writes a finding only about shopping-agent
+    lagF2.setAttribute('width', span(120, 155));
+    const f2 = drop(tC(155), [xC(120), LA - CH - 6], [xC(155) + 6, GY[3] + CP]);
+    fChip2.setAttribute('transform', 'translate(' + f2[0].toFixed(1) + ',' + f2[1].toFixed(1) + ')'); F.show(fChip2, F.seg(t, tC(120) - .25, tC(120)));
+    // each alert: appears on its lane when it fires, waits for the next poll, then drops into its group or case
+    AL.forEach(a => {
+      a.lag.setAttribute('width', span(a.fire, a.pick));
+      const pos = drop(tC(a.pick), [xC(a.fire), LB - CH - 6], [a.slot, GY[a.lane] + CP]);
+      a.chip.setAttribute('transform', 'translate(' + pos[0].toFixed(1) + ',' + pos[1].toFixed(1) + ')'); F.show(a.chip, F.seg(t, tC(a.fire) - .25, tC(a.fire)) * (a.lane === 1 ? 1 - .6 * F.seg(t, tC(100), tC(100) + .4) : 1));
+    });
+    wait1.setAttribute('width', span(35, 95)); open1.setAttribute('width', span(95, 180));
+    wait2.setAttribute('width', span(80, 140)); open2.setAttribute('width', span(140, 180));
+    wait3.setAttribute('width', span(40, 100)); F.show(drop3, F.seg(t, tC(100), tC(100) + .4));
+    F.show(capW3, F.seg(t, tC(40), tC(40) + .2) * (1 - F.seg(t, tC(100), tC(100) + .3))); F.show(capD3, F.seg(t, tC(100), tC(100) + .3));
+    F.show(capI1, F.seg(t, tC(140) + .4, tC(140) + .7)); F.show(capI2, F.seg(t, tC(155) + .4, tC(155) + .7));
+    // a short flash on the group each time a signal lands in it
+    const hit = ts => { const p = F.seg(t, ts + .4, ts + 1.0); return t >= ts + .4 && p < 1 ? 1 - p : 0; };
+    F.show(flash[0], Math.max(hit(tC(35)), hit(tC(60)), hit(tC(120)))); F.show(flash[1], hit(tC(40))); F.show(flash[2], hit(tC(80))); F.show(flash[3], Math.max(hit(tC(140)), hit(tC(155))));
+    F.place(case1, t, [[tC(95), xC(95) + CP, GY[0] + CP]]); F.place(case2, t, [[tC(140), xC(140) + CP, GY[2] + CP]]);
+    F.show(capW1, F.seg(t, tC(35), tC(35) + .2)); F.show(capL1, F.seg(t, tC(120), tC(120) + .2)); F.show(capW2, F.seg(t, tC(80), tC(80) + .2));
+    // ---- 4: playhead from the finding to 35 min after; each timer fills while it runs
+    const m = 35 * F.seg(t, 19.0, 25.6), onD = t >= 18.6 && t < 26.1, done = t >= 18.6;
+    headD.setAttribute('x1', xD(m)); headD.setAttribute('x2', xD(m)); F.show(headD, onD ? 1 : 0);
+    clockD.textContent = onD ? '+' + Math.round(m) + ' min' : ''; clockD.setAttribute('x', xD(m) + (m > 30 ? -6 : 6)); clockD.setAttribute('text-anchor', m > 30 ? 'end' : 'start');
+    ROWS.forEach(r => {
+      r.bar.setAttribute('width', done && m > r.a ? Math.max(0, xD(Math.min(m, r.b)) - xD(r.a)) : 0);
+      r.end.setAttribute('opacity', !done || m >= r.b ? 1 : .45);
+    });
+  });
+})();
+</script>
+<script>(function(){var h=document.querySelector('[data-crop-top]');if(!h)return;var f=document.getElementById('fig'),v=f.getAttribute('viewBox').split(' ').map(Number),c=+h.getAttribute('data-crop-top');f.setAttribute('viewBox','0 '+c+' '+v[2]+' '+(v[3]-c));})();</script>
+</main></body></html>

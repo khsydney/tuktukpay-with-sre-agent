@@ -56,10 +56,13 @@ crash-loops the wallet. Docker Compose remains as a lighter alternative for lapt
 9. [Logs and AI troubleshooting](#logs-and-ai-troubleshooting)
 10. [AI SRE agent](#ai-sre-agent)
     1. [Where it runs and what it reads](#101-where-it-runs-and-what-it-reads)
-    2. [How a case starts](#102-how-a-case-starts)
-    3. [How the detection models are trained](#103-how-the-detection-models-are-trained)
-    4. [One case, step by step](#104-one-case-step-by-step)
-    5. [Where to find the rest](#105-where-to-find-the-rest)
+    2. [How a model finding is written](#102-how-a-model-finding-is-written)
+    3. [How a case starts](#103-how-a-case-starts)
+    4. [How alerts and findings are grouped into one case](#104-how-alerts-and-findings-are-grouped-into-one-case)
+    5. [Every time window, from a fault to a case](#105-every-time-window-from-a-fault-to-a-case)
+    6. [How the detection models are trained](#106-how-the-detection-models-are-trained)
+    7. [One case, step by step](#107-one-case-step-by-step)
+    8. [Where to find the rest](#108-where-to-find-the-rest)
 11. [Troubleshooting](#troubleshooting)
 12. [Repository layout](#repository-layout)
 
@@ -461,8 +464,11 @@ Observability Cloud and a Splunk Enterprise instance on EC2 (Elastic Compute Clo
 collects evidence, asks Claude for a diagnosis, and proposes **one** fix from a fixed catalogue. Nothing changes
 until you click **Approve** in the agent console.
 
-The four diagrams below show where it runs, how a case starts, how the detection models are trained and what
-one case does, step by step.
+The seven diagrams below show where it runs, how a model finding is written, how a case starts, how alerts and
+findings are grouped, every time window on the way, how the detection models are trained and what one case does,
+step by step. Three of them (10.2, 10.4 and 10.5) also come as animated pages in
+[`docs/sre-flows/`](docs/sre-flows/): clone the repository and open the file in a browser to pause, slow down or
+step through the animation.
 
 ### 10.1 Where it runs and what it reads
 
@@ -472,7 +478,29 @@ one case from detection to the investigator's tools.
 
 ![Where the SRE agent runs and what it reads](docs/images/sre-1-overview.png)
 
-### 10.2 How a case starts
+### 10.2 How a model finding is written
+
+Every 2 minutes a saved search on the EC2 Splunk reads the last 15 minutes and builds a feature table: one row for
+each service in each minute, with log counts from `index=tuktukpay` and metrics pulled live from Splunk
+Observability Cloud through `| sim flow`. Three detection models score every row. Only flags from the last 3
+complete minutes count.
+
+| Model | What it flags |
+|---|---|
+| `det_ecod` (Empirical-Cumulative-distribution-based Outlier Detection) | a sudden jump or drop, compared with the usual range of that service |
+| `det_seasonal` | a value that is wrong for this hour of the day |
+| `det_rules` | clear yes / no tests: more errors than usual, a new error type, too many declines or mandate blocks, silence, restarts |
+
+The ranker then names **one** likely origin for the run: a flagged service that calls no other flagged service. If
+several services pass this rule, the one with the highest score is picked. The finding is written to
+`index=tuktukpay source="http:tuktuk_detection"`, and the same origin is not written again for 30 minutes (lookup
+`tuktuk_detect_started.csv`).
+
+![How a model finding is written](docs/images/sre-findings-flow.png)
+
+Animated page: [`docs/sre-flows/sre-findings-flow.html`](docs/sre-flows/sre-findings-flow.html)
+
+### 10.3 How a case starts
 
 Read from the top: each question is checked in order and the first YES decides. Green is the normal path, grey is
 where it stops, purple is the case, which then goes to evidence collection. Automatic start is off now, so you open
@@ -480,7 +508,49 @@ a case by clicking **Triage** on an alert.
 
 ![How a case starts](docs/images/sre-2-case-start.png)
 
-### 10.3 How the detection models are trained
+### 10.4 How alerts and findings are grouped into one case
+
+With automatic start on (`SRE_AGENT_AUTOSTART=1`; it is off by default), detector alerts from Splunk Observability
+Cloud and model findings from Splunk Enterprise go through one grouping step
+([`grouping.py`](services/sre-agent/sre_agent/grouping.py)). The first signal opens a group and a 60 second wait.
+Signals on the same call path (the same service, or up to 2 calls apart in either direction) join it, and then
+**one** case starts with all of them. The picture is an example with the Act 1 fault.
+
+- **Ignored on arrival:** a signal a case already has, a signal only about `shopping-agent` (it can add evidence
+  but cannot start a case), and a problem that already opened a case in the last 15 minutes.
+- **Dropped after the wait:** a group in which every alert has cleared and no finding is still fresh.
+- **Not dropped:** with 2 cases already open, a ready group keeps waiting for a free slot.
+
+![How alerts and findings are grouped into one case](docs/images/sre-grouping-flow.png)
+
+Animated page: [`docs/sre-flows/sre-grouping-flow.html`](docs/sre-flows/sre-grouping-flow.html)
+
+### 10.5 Every time window, from a fault to a case
+
+How far back each step looks, how often it runs, and how long things wait or count. The alert times in the picture
+are an example; the windows are the defaults in the code.
+
+| Where | What | Default | Setting |
+|---|---|---|---|
+| Saved search on the EC2 Splunk | runs every | 2 min | `cron_schedule` |
+| | reads the last | 15 min | `WINDOW_MIN` |
+| | flags count only from the last | 3 complete minutes | |
+| | same origin is not written again for | 30 min | lookup `tuktuk_detect_started.csv` |
+| Agent console | asks Observability Cloud for alerts every | 20 s | |
+| | asks Splunk Enterprise for findings every | 60 s | |
+| | a group waits for related signals | 60 s | `SRE_AGENT_GROUP_WAIT_S` |
+| | a finding counts as live, after the console first saw it | 10 min | `SRE_AGENT_FINDING_TTL_S` |
+| | the same problem cannot open another case for | 15 min | `SRE_AGENT_COOLDOWN_S` |
+| | a case takes new related signals and holds a case slot for | 30 min | `SRE_AGENT_TIE_LOOKBACK_S` |
+| | cases open at the same time, at most | 2 | `SRE_AGENT_MAX_OPEN_CASES` |
+| | the service map (who calls whom) is cached for | 10 min | `SRE_AGENT_TOPOLOGY_CACHE_S` |
+| Evidence collection | reads the last | 15 min | |
+
+![Every time window, from a fault to a case](docs/images/sre-time-windows.png)
+
+Animated page: [`docs/sre-flows/sre-time-windows.html`](docs/sre-flows/sre-time-windows.html)
+
+### 10.6 How the detection models are trained
 
 Steps 1 to 5 in order, started by hand with `splunk/ec2/setup-detect-modules-2026-10-28.py features` and then
 `train`. The CSV (comma-separated values) lookup exists because the metrics from `| sim flow` are never stored in
@@ -488,18 +558,19 @@ Splunk: the features search fetches the history once and saves it so that traini
 
 ![How the detection models are trained](docs/images/sre-3-model-training.png)
 
-### 10.4 One case, step by step
+### 10.7 One case, step by step
 
 Steps 1 to 5 and 8 only read data. Step 7 is the only change, and it waits for your approval in step 6. Every step
 is written to the audit index `tuktukpay_agent_audit` (step 9).
 
 ![One case, step by step](docs/images/sre-4-one-case.png)
 
-### 10.5 Where to find the rest
+### 10.8 Where to find the rest
 
 | What | Where |
 |---|---|
 | Run the agent and its console, policy, evals | [`services/sre-agent/README.md`](services/sre-agent/README.md) |
+| Animated pages for 10.2, 10.4 and 10.5 | [`docs/sre-flows/`](docs/sre-flows/) |
 | Detection modules (container `tuktuk-detect`) | [`services/anomaly-aitk/`](services/anomaly-aitk/), [`splunk/ec2/setup-detect-modules-2026-10-28.py`](splunk/ec2/setup-detect-modules-2026-10-28.py) |
 | Splunk Enterprise on EC2: build, add-ons, accounts | [`splunk/ec2/`](splunk/ec2/) (`make splunk-ec2-up`) |
 | The agent's Splunk app (cases from the audit index) | [`splunk/sre-app/`](splunk/sre-app/) |
@@ -550,6 +621,6 @@ services/anomaly-aitk/        detection modules run by the AI Toolkit container 
 splunk/ec2/                   Splunk Enterprise on EC2: build, add-ons, accounts, detection setup
 splunk/control-tower/        the control tower Splunk app (live war-room view)
 splunk/sre-app/               the SRE agent's Splunk app (cases from the audit index)
-docs/                         logs setup, log schema, AI-troubleshooting playbook
+docs/                         logs setup, log schema, AI-troubleshooting playbook, animated SRE agent pages (sre-flows/)
 scripts/                      smoke test + sample payloads
 ```

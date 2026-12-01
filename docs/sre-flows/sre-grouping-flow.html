@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grouping: from alerts and findings to one case</title>
+<style>
+:root{--ink:#16161A;--muted:#5F5E5A;--line:#DAD6CC;--paper:#F7F6F2;--card:#FFFFFF;--accent:#12805F}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 48px}
+.press .kicker{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:13px;font-weight:600;color:var(--accent)}
+.press .kicker::before{content:"";width:28px;height:2px;background:var(--accent)}
+.press h1{font-family:inherit;font-weight:700;font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;max-width:900px;text-wrap:balance}
+.press .standfirst{font-size:19px;line-height:1.5;color:#3A3A3F;max-width:860px;margin:0 0 14px}
+.press .meta{font-size:13px;color:var(--muted);margin:0 0 22px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 0 20px;overflow:hidden}
+.keys div{padding:14px 18px;border-right:1px solid var(--line)} .keys div:last-child{border-right:0}
+.keys b{display:block;font-family:inherit;font-weight:700;font-size:26px;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums} .keys span{font-size:13px;color:var(--muted)}
+figure.fig{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.wrap{overflow-x:auto;padding:6px 8px 0} svg{display:block;width:100%;min-width:860px;height:auto}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:12px 18px;border-top:1px solid var(--line);background:#FBFAF7;color:var(--muted);font-size:14px}
+.ctl label{display:flex;align-items:center;gap:8px} .ctl .grow{flex:1 1 260px} .ctl input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+button,select{font:inherit;font-weight:600;color:var(--ink);background:#fff;border:1px solid #B5B1A6;border-radius:8px;padding:6px 14px;cursor:pointer}
+button{min-width:84px} button:hover,select:hover{border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,.wrap:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+figcaption{font-size:13px;color:var(--muted);padding:10px 18px 14px;border-top:1px solid var(--line)}
+.note{margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:#3A3A3F;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
+.note p{margin:0} .note b{color:var(--ink)} .note .by{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin-top:6px}
+@media (max-width:760px){.keys{grid-template-columns:repeat(2,minmax(0,1fr))} .keys div:nth-child(2){border-right:0} .keys div:nth-child(-n+2){border-bottom:1px solid var(--line)} .press h1{font-size:30px} .note{grid-template-columns:1fr}}
+@media print{html,body{background:#fff} .ctl{display:none} main{padding:0}}
+</style></head><body><main>
+<header class="press" data-crop-top="84">
+<p class="kicker">TukTukPay workshop · explainer</p>
+<h1>From alerts and findings to one case</h1>
+<p class="standfirst">How the agent console groups detector alerts from Splunk Observability Cloud and model findings from Splunk Enterprise that are on one call path, waits 60 seconds, and opens one case.</p>
+<p class="meta">Updated 1 Dec 2026 · Example: the Act 1 fault, with automatic start on (SRE_AGENT_AUTOSTART=1) · it is off by default, so you click Triage instead</p>
+<div class="keys" aria-label="Key numbers">
+<div><b>60 s</b><span>a group waits for related signals</span></div>
+<div><b>2 hops</b><span>along the call path still count as related</span></div>
+<div><b>2 cases</b><span>open at the same time, at most</span></div>
+<div><b>15 min</b><span>before the same problem can open another case</span></div>
+</div>
+</header>
+
+<figure class="fig">
+<div class="wrap" tabindex="0" aria-label="Grouping: from alerts and findings to one case, scrollable"><svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="ctl">
+<button id="play" type="button">Pause</button>
+<label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+<label class="grow">Step through <input id="scrub" type="range" min="0" max="15" step="0.05" value="0" aria-label="Position in the animation, in seconds"></label>
+</div>
+<figcaption>Use Pause, Speed and Step through to follow one signal at a time. Colours: teal is Splunk Enterprise, purple is Splunk Observability Cloud, grey is the agent console on the laptop, amber is waiting.</figcaption>
+</figure>
+<noscript><p>Grouping: from alerts and findings to one case. This diagram needs JavaScript to draw.</p></noscript>
+
+<script>/* Tiny engine for "units moving through a mechanism" diagrams.
+   A scene builds static SVG once, then draw(t) places everything for time t (seconds, 0..L).
+   window.setT(t) freezes the loop at t (used to export frames). */
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const SANS = "Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace";
+  const C = { ink: '#1B1B1F', grey: '#5F5E5A', faint: '#8A8880', track: '#ECEAE3', beige: '#EFEDE6', beigeEdge: '#C9C5B8',
+    purple: '#6A62D2', purpleDark: '#3C3489', purpleTint: '#ECEBFB', purpleEdge: '#A9A5E8',
+    teal: '#12805F', tealDark: '#085041', tealTint: '#E1F4EC', tealEdge: '#7CCBB0',
+    red: '#E24B4A', redDark: '#791F1F', redTint: '#FDEAEA', redEdge: '#E9A3A3',
+    amber: '#EF9F27', orangeTint: '#FBEBD6', orangeEdge: '#D9A860', slate: '#6B6880', white: '#FFFFFF' };
+  const F = { C, SANS, MONO };
+  F.init = function (id, W, H, L, title, desc) {
+    const svg = document.getElementById(id);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('font-family', SANS);
+    F.svg = svg; F.L = L;
+    const t = document.createElementNS(NS, 'title'); t.textContent = title; svg.appendChild(t);
+    const d = document.createElementNS(NS, 'desc'); d.textContent = desc; svg.appendChild(d);
+    F.el('rect', { x: 0, y: 0, width: W, height: H, fill: '#FFFFFF' });
+    return svg;
+  };
+  F.el = function (tag, a, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]);
+    if (text != null) e.textContent = text;
+    (parent || F.svg).appendChild(e); return e;
+  };
+  F.text = function (x, y, s, o) {
+    o = o || {};
+    return F.el('text', { x, y, 'font-size': o.size || 15, 'font-weight': o.w || 400, fill: o.fill || C.grey,
+      'text-anchor': o.anchor || 'start', 'font-family': o.mono ? MONO : SANS }, o.parent, s);
+  };
+  F.rect = function (x, y, w, h, o) {
+    o = o || {};
+    const a = { x, y, width: w, height: h, rx: o.rx == null ? 10 : o.rx, fill: o.fill || 'none' };
+    if (o.stroke) { a.stroke = o.stroke; a['stroke-width'] = o.sw || 1.5; }
+    if (o.dash) a['stroke-dasharray'] = o.dash;
+    return F.el('rect', a, o.parent);
+  };
+  F.dot = (x, y, col) => F.el('circle', { cx: x, cy: y, r: 9, fill: col });
+  // code-name pill: bold monospace on a tint, like a metric name pinned to the stage it measures
+  F.pill = function (x, y, s, kind, parent) {
+    const k = { purple: [C.purpleTint, C.purpleEdge, C.purpleDark], teal: [C.tealTint, C.tealEdge, C.tealDark],
+      red: ['#F9CFCF', C.redEdge, C.redDark], grey: ['#F1EFE8', C.beigeEdge, C.ink] }[kind || 'grey'];
+    const w = s.length * 8.15 + 26, g = F.el('g', {}, parent);
+    F.el('rect', { x, y, width: w, height: 27, rx: 13.5, fill: k[0], stroke: k[1], 'stroke-width': 1.2 }, g);
+    F.el('text', { x: x + w / 2, y: y + 18.5, 'font-size': 13.5, 'font-weight': 700, fill: k[2], 'text-anchor': 'middle', 'font-family': MONO }, g, s);
+    return { g, w };
+  };
+  // a moving unit that carries a short label
+  F.chip = function (label, col, w, h, sub) {   // sub: optional second line (for example the detector's name)
+    w = w || 118; h = h || (sub ? 34 : 24);
+    const g = F.el('g', { opacity: 0 });
+    F.el('rect', { x: 0, y: 0, width: w, height: h, rx: 6, fill: col }, g);
+    if (label) F.el('text', { x: w / 2, y: sub ? 14.5 : h / 2 + 4.2, 'font-size': 11.5, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle', 'font-family': MONO }, g, label);
+    if (sub) F.el('text', { x: w / 2, y: 27.5, 'font-size': 10, 'font-weight': 500, fill: '#fff', 'text-anchor': 'middle', 'font-family': MONO }, g, sub);
+    return g;
+  };
+  F.arrow = function (x1, y1, x2, y2, col, sw) {
+    const g = F.el('g', {}), a = Math.atan2(y2 - y1, x2 - x1), s = 8;
+    const ln = F.el('line', { x1, y1, x2: x2 - Math.cos(a) * 4, y2: y2 - Math.sin(a) * 4, stroke: col || C.grey, 'stroke-width': sw || 1.8, 'stroke-linecap': 'round' }, g);
+    const hd = F.el('polygon', { points: `${x2},${y2} ${x2 - Math.cos(a - .5) * s},${y2 - Math.sin(a - .5) * s} ${x2 - Math.cos(a + .5) * s},${y2 - Math.sin(a + .5) * s}`, fill: col || C.grey }, g);
+    return { g, ln, hd };
+  };
+  F.clamp = (v, a, b) => Math.max(a == null ? 0 : a, Math.min(b == null ? 1 : b, v));
+  F.ease = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+  F.seg = (t, a, b) => F.clamp((t - a) / (b - a));
+  // position along timed waypoints [[time, x, y], ...]
+  F.along = function (t, pts) {
+    if (t <= pts[0][0]) return { x: pts[0][1], y: pts[0][2] };
+    for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) {
+      const p = F.ease(F.seg(t, pts[i - 1][0], pts[i][0]));
+      return { x: pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * p, y: pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * p };
+    }
+    const l = pts[pts.length - 1]; return { x: l[1], y: l[2] };
+  };
+  F.place = function (g, t, pts, fade) {
+    const p = F.along(t, pts); let o = F.seg(t, pts[0][0] - .3, pts[0][0]);
+    if (fade) o *= 1 - F.seg(t, fade[0], fade[1]);
+    g.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`); g.setAttribute('opacity', o.toFixed(2));
+  };
+  F.show = (e, on) => e.setAttribute('opacity', typeof on === 'number' ? on.toFixed(2) : (on ? 1 : 0));
+  F.BASE = 0.3;                                   // normal (1×) playback: 30% of the first version's speed
+  F.run = function (draw) {
+    let manual = false, playing = true, last = performance.now(), held = 0, speed = 1;
+    const btn = document.getElementById('play'), sp = document.getElementById('speed'), sc = document.getElementById('scrub');
+    const label = () => { if (btn) btn.textContent = playing ? 'Pause' : 'Play'; };
+    window.setT = v => { manual = true; draw(v); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; held = F.L - .05; }
+    label();
+    if (btn) btn.addEventListener('click', () => { playing = !playing; label(); });
+    if (sp) sp.addEventListener('change', () => { speed = parseFloat(sp.value) || 1; });
+    if (sc) { sc.max = F.L; sc.addEventListener('input', () => { held = parseFloat(sc.value); playing = false; label(); }); }
+    (function frame(now) {
+      const dt = Math.min((now - last) / 1000, .25); last = now;
+      if (!manual) {
+        if (playing) { held = (held + dt * speed * F.BASE) % F.L; if (sc) sc.value = held.toFixed(2); }
+        draw(held);
+      }
+      requestAnimationFrame(frame);
+    })(performance.now());
+  };
+  window.Flow = F;
+})();
+</script>
+<script>(function () {
+  const F = Flow, C = F.C, W = 1100, H = 900, L = 18;
+  F.init('fig', W, H, L, 'Grouping: how alerts from two places become one case',
+    'Detector alerts from Splunk Observability Cloud and model findings from Splunk Enterprise arrive at the agent console through two pollers. Door 1 checks each signal on arrival and ignores it if a case already has it, if it is only about shopping-agent and is not related to a waiting group or an open case (a shopping-agent signal may add evidence to a case but may not start one), or if the same problem opened a case in the last 15 minutes. Signals that pass sit in one waiting room for 60 seconds; a signal joins a group when its service is the same as, or within 2 call hops of, a service already in that group. Every group, whatever it holds, waits the same 60 seconds. Then door 2 asks each signal whether it is still a problem: a detector alert says yes while Observability Cloud still lists it as an active alert (the detector condition is still true and the alert has not cleared), and a model finding, which never gets a cleared message, says yes while it was made less than 10 minutes ago. A group is dropped only if no signal in it says yes. Every signal shows the service it names and, underneath, which detector or model raised it. In the example eight signals arrive: two different payment-router alerts (error rate above 5% and p90 latency above 1 s), a model finding on acquirer-sim and a checkout-api error-rate alert are on one call path and end up in case 1, two are ignored at door 1 (the payment-router error-rate alert seen a second time, because case 1 already has it, and a finding that is only about shopping-agent), a model finding on service-y that was made more than 10 minutes ago is dropped at door 2 while a case slot is still free, and an alert on service-x is still active and opens case 2. The limit of 2 open cases never drops a group; it only makes the group wait longer.');
+  const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  const SPEED = 12;                               // 1 s of animation = 12 s of real time, so 60 s takes 5 s
+
+  // ---- title
+  F.dot(49, 43, C.teal);
+  F.text(68, 51, 'Grouping · how alerts from two places become one case', { size: 23, w: 700, fill: C.ink });
+  F.text(40, 80, 'Example: the Act 1 fault, with automatic start on (SRE_AGENT_AUTOSTART=1). It is off in the kit today, so you click Triage instead.', { size: 14.5 });
+
+  // ---- the two sources
+  F.rect(40, 120, 300, 130, { rx: 12, fill: C.purpleTint, stroke: C.purpleEdge });
+  F.text(56, 146, 'Splunk Observability Cloud', { size: 15.5, w: 700, fill: C.purpleDark });
+  F.text(56, 168, '21 detectors watch the metrics', { size: 13.5 });
+  F.pill(56, 182, 'GET /v2/incident', 'purple'); F.text(56, 234, 'asked every 20 s', { size: 13.5 });
+  F.rect(40, 270, 300, 140, { rx: 12, fill: C.tealTint, stroke: C.tealEdge });
+  F.text(56, 296, 'Splunk Enterprise', { size: 15.5, w: 700, fill: C.tealDark });
+  F.text(56, 316, 'on EC2 (Elastic Compute Cloud)', { size: 13.5 });
+  F.text(56, 336, 'saved search + 3 models', { size: 13.5 });
+  F.pill(56, 348, 'splunk_run_query', 'teal'); F.text(56, 398, 'asked every 60 s', { size: 13.5 });
+
+  // ---- the agent console: door 1, waiting room, door 2, cases
+  F.rect(488, 106, 592, 384, { rx: 14, stroke: C.beigeEdge, dash: '5 6' });
+  F.text(1068, 99, 'agent console on the laptop', { size: 13.5, anchor: 'end' });
+  const door1 = F.rect(500, 164, 8, 276, { rx: 4, fill: C.slate }); F.el('circle', { cx: 504, cy: 160, r: 5, fill: C.slate });
+  F.text(504, 130, 'door 1', { size: 12.5, w: 700, anchor: 'middle', fill: C.grey });
+  const door2 = F.rect(900, 164, 8, 276, { rx: 4, fill: C.slate }); F.el('circle', { cx: 904, cy: 160, r: 5, fill: C.slate });
+  F.text(904, 130, 'door 2', { size: 12.5, w: 700, anchor: 'middle', fill: C.grey });
+  F.text(704, 142, 'one waiting room · 60 s', { size: 17, w: 700, anchor: 'middle', fill: C.ink });
+  F.rect(528, 164, 360, 276, { fill: '#F5F4FB', stroke: '#B9B6E6' });
+
+  // a group box: units, then a 60 s timer (bar + clock)
+  function group(x, y, h, t0) {
+    const g = F.el('g', { opacity: 0 });
+    F.rect(x, y, 150, h, { rx: 8, fill: '#fff', stroke: C.purpleEdge, parent: g });
+    F.rect(x + 16, y + h - 20, 44, 8, { rx: 4, fill: C.track, parent: g });
+    const bar = F.rect(x + 16, y + h - 20, 0, 8, { rx: 4, fill: C.amber, parent: g });
+    const clock = F.text(x + 134, y + h - 11, 'wait 0:00', { size: 12.5, w: 700, mono: true, anchor: 'end', fill: C.ink, parent: g });
+    return { g, bar, clock, t0, t1: t0 + 60 / SPEED };
+  }
+  const G1 = group(704, 174, 180, 2.0), G2 = group(540, 266, 88, 8.4), G3 = group(540, 174, 88, 6.7);
+  const stat = (x, y) => F.text(x, y, '', { size: 11.5, w: 700, mono: true });
+  const st = { a1: stat(722, 229), a2: stat(722, 279), f1: stat(722, 329), l1: stat(558, 321), g1: stat(558, 229) };
+
+  // the service map the hops are counted on
+  const node = (x, s) => { const r = F.rect(x, 366, 100, 24, { rx: 12, fill: '#fff', stroke: C.beigeEdge }); F.text(x + 50, 382, s, { size: 11, w: 700, anchor: 'middle', mono: true, fill: C.ink }); return r; };
+  node(540, 'checkout-api'); const n2 = node(660, 'payment-router'), n3 = node(780, 'acquirer-sim');
+  F.arrow(642, 378, 658, 378, C.faint, 1.6); const link = F.arrow(762, 378, 778, 378, C.faint, 1.6);
+  F.text(708, 410, 'hops = call arrows between the two named services', { size: 12.5, anchor: 'middle' });
+  F.text(708, 427, 'either direction · limit 2 · no fixed starting point', { size: 12.5, anchor: 'middle' });
+
+  // cases
+  F.text(1000, 142, 'open cases · max 2', { size: 15, w: 700, anchor: 'middle', fill: C.ink });
+  F.rect(930, 176, 140, 72, { stroke: C.beigeEdge, dash: '5 5' }); F.rect(930, 258, 140, 72, { stroke: C.beigeEdge, dash: '5 5' });
+  const free1 = F.text(1000, 217, 'free', { size: 13.5, anchor: 'middle', fill: C.faint });
+  const free2 = F.text(1000, 299, 'free', { size: 13.5, anchor: 'middle', fill: C.faint });
+  const caseG = F.el('g', { opacity: 0 });
+  F.rect(930, 176, 140, 72, { fill: C.purpleDark, parent: caseG });
+  F.text(944, 204, 'case 1', { size: 16, w: 700, fill: '#fff', parent: caseG });
+  const caseN = F.text(1058, 204, '3 signals', { size: 12, fill: '#fff', anchor: 'end', parent: caseG });
+  const mini = [C.purple, C.purple, C.teal, C.purple].map((c, i) => F.rect(944 + i * 22, 218, 16, 16, { rx: 4, fill: c, stroke: '#fff', sw: 1.5, parent: caseG }));
+  F.text(1000, 360, 'next: evidence', { size: 13, anchor: 'middle' }); F.text(1000, 377, 'collection →', { size: 13, anchor: 'middle' });
+  F.text(1000, 408, 'cases from the last', { size: 12, anchor: 'middle', fill: C.faint }); F.text(1000, 424, '30 min count', { size: 12, anchor: 'middle', fill: C.faint });
+  const case2 = F.el('g', { opacity: 0 });
+  F.rect(930, 258, 140, 72, { fill: C.purpleDark, parent: case2 });
+  F.text(944, 286, 'case 2', { size: 16, w: 700, fill: '#fff', parent: case2 });
+  F.text(1058, 286, '1 signal', { size: 12, fill: '#fff', anchor: 'end', parent: case2 });
+  F.rect(944, 300, 16, 16, { rx: 4, fill: C.purple, stroke: '#fff', sw: 1.5, parent: case2 });
+  const token = F.chip('case 1', C.purpleDark, 76, 28), token2 = F.chip('case 2', C.purpleDark, 76, 28);
+
+  // ---- where signals are lost, and why
+  const RY = [580, 606, 632];
+  F.rect(40, 524, 480, 160, { rx: 12, fill: C.redTint, stroke: C.redEdge });
+  F.text(60, 552, 'ignored at door 1 · on arrival', { size: 17, w: 700, fill: C.redDark });
+  ['1 · a case already has this same alert', '2 · shopping-agent only: cannot start a case', '3 · same problem opened a case in the last 15 min']
+    .forEach((s, i) => F.text(60, RY[i], s, { size: 13, fill: C.redDark }));
+  F.pill(60, 646, 'SRE_AGENT_EVIDENCE_ONLY', 'red'); F.text(282, 664, 'for 2: it can still join a group', { size: 13, fill: C.redDark });
+  F.rect(580, 524, 480, 160, { rx: 12, fill: C.redTint, stroke: C.redEdge });
+  F.text(600, 552, 'door 2 · after the 60 s: still a problem?', { size: 17, w: 700, fill: C.redDark });
+  ['detector alert: yes while it is still active (not cleared)', 'model finding: yes if made under 10:00 ago', 'dropped only if no signal in the group says yes'].forEach((s, i) => F.text(600, RY[i], s, { size: 13, fill: C.redDark }));
+  F.text(600, 658, 'not a drop: with 2 cases open, the group keeps waiting', { size: 13, fill: C.redDark });
+
+  // ---- the count
+  F.text(550, 722, 'in this example, 8 signals arrive:', { size: 15, anchor: 'middle' });
+  F.rect(40, 736, 1020, 18, { rx: 9, fill: C.track });
+  const sA = F.rect(40, 736, 0, 18, { rx: 9, fill: C.purple }), sB = F.rect(40, 736, 0, 18, { rx: 0, fill: C.red }), sC = F.rect(40, 736, 0, 18, { rx: 0, fill: C.redDark });
+  F.text(40, 780, '5 end up in 2 cases · 4 detector alerts + 1 model finding', { size: 14, fill: C.purpleDark });
+  F.text(805, 780, '2 ignored at door 1', { size: 14, anchor: 'middle', fill: C.redDark });
+  F.text(1060, 780, '1 dropped at door 2', { size: 14, anchor: 'end', fill: C.redDark });
+  F.text(550, 826, 'two sources, one waiting room · signals on one call path share a case · rules only, no AI (artificial intelligence) call yet', { size: 16, w: 700, anchor: 'middle', fill: C.ink });
+  const lg1 = F.chip('service name', C.purple, 0, 0, 'detector name'); lg1.setAttribute('transform', 'translate(40,852)'); F.show(lg1, 1);
+  F.text(168, 874, 'detector alert from Observability Cloud', { size: 13.5 });
+  const lg2 = F.chip('service name', C.teal, 0, 0, 'model finding'); lg2.setAttribute('transform', 'translate(450,852)'); F.show(lg2, 1);
+  F.text(578, 874, 'model finding from Splunk Enterprise', { size: 13.5 });
+  F.text(1060, 874, 'wait = the 60 s, shown in about 17 s', { size: 13.5, anchor: 'end' });
+
+  // ---- short-lived captions, one row: door 1 on the left, joins in the middle, door 2 on the right
+  const cap = (x, s, anchor, col) => F.text(x, 510, s, { size: 13, w: 700, anchor, fill: col });
+  const k = {
+    shop: cap(352, 'shopping-agent only → cannot start a case', 'end', C.redDark),
+    dup: cap(352, 'the same alert as the first, seen again → ignored', 'end', C.redDark),
+    same: cap(590, 'a different alert on the same service, 0 hops → same group', 'middle', C.purpleDark),
+    hop: cap(590, 'payment-router calls acquirer-sim, 1 hop → same group', 'middle', C.purpleDark),
+    pass: cap(590, 'alerts still active, finding made 2:35 ago → case 1', 'middle', C.purpleDark),
+    join: cap(590, 'checkout-api calls payment-router, 1 hop → joins case 1', 'middle', C.purpleDark),
+    own: cap(590, 'still active, but not on that call path → its own case 2', 'middle', C.purpleDark),
+    old: cap(590, 'case slot 2 is free, but made over 10:00 ago → dropped', 'middle', C.redDark),
+  };
+
+  // ---- the signals: the label is the service a signal names, the colour is where it came from
+  const P = [300, 173], T = [300, 328];
+  const U = [
+    { col: C.purple, label: 'payment-router', sub: 'error rate >5%', pts: [[0.5, P[0], P[1]], [1.3, 378, 236], [2.0, 720, 182]], fade: [7.0, 7.4] },
+    { col: C.purple, label: 'payment-router', sub: 'p90 latency >1s', pts: [[2.0, P[0], P[1]], [2.8, 378, 236], [3.5, 720, 232]], fade: [7.0, 7.4] },
+    { col: C.teal, label: 'shopping-agent', sub: 'model finding', pts: [[3.0, T[0], T[1]], [3.8, 378, 262], [4.05, 358, 270], [4.9, 398, 596]] },
+    { col: C.teal, label: 'acquirer-sim', sub: 'model finding', pts: [[4.0, T[0], T[1]], [4.8, 378, 262], [5.5, 720, 282]], fade: [7.0, 7.4] },
+    { col: C.purple, label: 'service-x', sub: 'its own detector', pts: [[6.9, P[0], P[1]], [7.7, 378, 274], [8.4, 556, 274]], fade: [13.4, 13.8] },
+    { col: C.teal, label: 'service-y', sub: 'model finding', pts: [[5.2, T[0], T[1]], [6.0, 378, 262], [6.7, 556, 182], [11.7, 556, 182], [12.2, 778, 182], [12.4, 760, 190], [13.1, 926, 589]] },
+    { col: C.purple, label: 'checkout-api', sub: 'error rate', pts: [[8.6, P[0], P[1]], [9.4, 378, 236], [9.8, 528, 450], [10.6, 880, 450], [11.2, 952, 206]], fade: [11.1, 11.3] },
+    { col: C.purple, label: 'payment-router', sub: 'error rate >5%', pts: [[10.0, P[0], P[1]], [10.8, 378, 236], [11.05, 358, 244], [12.0, 398, 556]] },
+  ];
+  U.forEach(u => { u.g = F.chip(u.label, u.col, 0, 0, u.sub); });
+
+  const win = (t, a, b) => Math.min(F.seg(t, a, a + .25), 1 - F.seg(t, b - .3, b));
+  const between = (t, a, b) => t >= a && t < b;
+  function tick(G, t, until) {
+    F.show(G.g, Math.min(F.seg(t, G.t0 - .2, G.t0), 1 - F.seg(t, until, until + .4)));
+    const p = F.seg(t, G.t0, G.t1); G.bar.setAttribute('width', (44 * p).toFixed(1)); G.clock.textContent = 'wait ' + mmss(60 * p);
+    G.clock.setAttribute('fill', p >= 1 ? C.redDark : C.ink);
+  }
+  function status(el, t, a, b, text, col) { F.show(el, between(t, a, b)); if (between(t, a, b)) { el.textContent = text; el.setAttribute('fill', col); } }
+
+  F.run(function (t) {
+    U.forEach(u => F.place(u.g, t, u.pts, u.fade));
+    door1.setAttribute('fill', between(t, 3.8, 4.2) || between(t, 10.8, 11.2) ? C.red : C.slate);
+    door2.setAttribute('fill', between(t, 12.2, 12.6) ? C.red : C.slate);
+    tick(G1, t, 7.2); tick(G2, t, 13.6); tick(G3, t, 12.1);
+    // what each waiting signal looks like to door 2
+    status(st.a1, t, 2.0, 7.0, 'still active', C.purpleDark); status(st.a2, t, 3.5, 7.0, 'still active', C.purpleDark);
+    status(st.f1, t, 5.5, 7.0, 'made ' + mmss(100 + (t - 5.5) * SPEED) + ' ago', C.tealDark);
+    status(st.l1, t, 8.4, 13.4, 'still active', C.purpleDark);
+    const age = 565 + (t - 6.7) * SPEED; status(st.g1, t, 6.7, 11.9, 'made ' + mmss(Math.min(age, 625)) + ' ago', age >= 600 ? C.redDark : C.tealDark);
+    // the service map lights up when the finding joins the two alerts
+    const lit = between(t, 5.5, 7.2);
+    n2.setAttribute('stroke', lit ? C.purple : C.beigeEdge); n2.setAttribute('stroke-width', lit ? 3 : 1.5);
+    n3.setAttribute('stroke', lit ? C.teal : C.beigeEdge); n3.setAttribute('stroke-width', lit ? 3 : 1.5);
+    link.ln.setAttribute('stroke', lit ? C.ink : C.faint); link.ln.setAttribute('stroke-width', lit ? 3 : 1.6); link.hd.setAttribute('fill', lit ? C.ink : C.faint);
+    // group 1 passes door 2 and becomes case 1
+    F.place(token, t, [[7.0, 754, 250], [7.5, 820, 212], [7.9, 962, 198]], [7.8, 7.95]);
+    F.show(caseG, F.seg(t, 7.8, 7.95)); F.show(free1, 1 - F.seg(t, 7.8, 7.95));
+    F.show(mini[3], t >= 11.2); caseN.textContent = t >= 11.2 ? '4 signals' : '3 signals';
+    F.place(token2, t, [[13.4, 578, 294], [13.9, 806, 280], [14.3, 962, 280]], [14.2, 14.35]);
+    F.show(case2, F.seg(t, 14.2, 14.35)); F.show(free2, 1 - F.seg(t, 14.2, 14.35));
+    const nCase = (t >= 7.9 ? 3 : 0) + (t >= 11.2 ? 1 : 0) + (t >= 14.3 ? 1 : 0), nIgn = (t >= 4.9 ? 1 : 0) + (t >= 12.0 ? 1 : 0), nDrp = t >= 13.1 ? 1 : 0;
+    const u = 1020 / 8, a = nCase * u, b = nIgn * u, c = nDrp * u;
+    sA.setAttribute('width', a); sB.setAttribute('x', 40 + a); sB.setAttribute('width', b); sC.setAttribute('x', 40 + a + b); sC.setAttribute('width', c);
+    sC.setAttribute('rx', a + b + c > 1015 ? 9 : 0);
+    F.show(k.same, win(t, 3.4, 4.9)); F.show(k.hop, win(t, 5.4, 6.9)); F.show(k.pass, win(t, 7.0, 8.9)); F.show(k.join, win(t, 9.6, 11.6)); F.show(k.own, win(t, 13.4, 15.6));
+    F.show(k.shop, win(t, 3.9, 6.0)); F.show(k.dup, win(t, 10.9, 13.2));
+    F.show(k.old, win(t, 11.7, 13.4));
+  });
+})();
+</script>
+<script>(function(){var h=document.querySelector('[data-crop-top]');if(!h)return;var f=document.getElementById('fig'),v=f.getAttribute('viewBox').split(' ').map(Number),c=+h.getAttribute('data-crop-top');f.setAttribute('viewBox','0 '+c+' '+v[2]+' '+(v[3]-c));})();</script>
+</main></body></html>

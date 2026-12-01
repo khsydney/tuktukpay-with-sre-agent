@@ -466,9 +466,9 @@ until you click **Approve** in the agent console.
 
 The seven diagrams below show where it runs, how a model finding is written, how a case starts, how alerts and
 findings are grouped, every time window on the way, how the detection models are trained and what one case does,
-step by step. Three of them (10.2, 10.4 and 10.5) also come as animated pages in
-[`docs/sre-flows/`](docs/sre-flows/): clone the repository and open the file in a browser to pause, slow down or
-step through the animation.
+step by step. Three of them (10.2, 10.4 and 10.5) are animations that play in a loop, about 60 to 90 seconds each.
+The same animations are in [`docs/sre-flows/`](docs/sre-flows/) as pages with Pause, Speed and Step through: clone
+the repository and open the file in a browser.
 
 ### 10.1 Where it runs and what it reads
 
@@ -496,9 +496,9 @@ several services pass this rule, the one with the highest score is picked. The f
 `index=tuktukpay source="http:tuktuk_detection"`, and the same origin is not written again for 30 minutes (lookup
 `tuktuk_detect_started.csv`).
 
-![How a model finding is written](docs/images/sre-findings-flow.png)
+![How a model finding is written](docs/images/sre-findings-flow.gif)
 
-Animated page: [`docs/sre-flows/sre-findings-flow.html`](docs/sre-flows/sre-findings-flow.html)
+Page with Pause, Speed and Step through: [`docs/sre-flows/sre-findings-flow.html`](docs/sre-flows/sre-findings-flow.html)
 
 ### 10.3 How a case starts
 
@@ -521,9 +521,9 @@ Signals on the same call path (the same service, or up to 2 calls apart in eithe
 - **Dropped after the wait:** a group in which every alert has cleared and no finding is still fresh.
 - **Not dropped:** with 2 cases already open, a ready group keeps waiting for a free slot.
 
-![How alerts and findings are grouped into one case](docs/images/sre-grouping-flow.png)
+![How alerts and findings are grouped into one case](docs/images/sre-grouping-flow.gif)
 
-Animated page: [`docs/sre-flows/sre-grouping-flow.html`](docs/sre-flows/sre-grouping-flow.html)
+Page with Pause, Speed and Step through: [`docs/sre-flows/sre-grouping-flow.html`](docs/sre-flows/sre-grouping-flow.html)
 
 ### 10.5 Every time window, from a fault to a case
 
@@ -546,9 +546,9 @@ are an example; the windows are the defaults in the code.
 | | the service map (who calls whom) is cached for | 10 min | `SRE_AGENT_TOPOLOGY_CACHE_S` |
 | Evidence collection | reads the last | 15 min | |
 
-![Every time window, from a fault to a case](docs/images/sre-time-windows.png)
+![Every time window, from a fault to a case](docs/images/sre-time-windows.gif)
 
-Animated page: [`docs/sre-flows/sre-time-windows.html`](docs/sre-flows/sre-time-windows.html)
+Page with Pause, Speed and Step through: [`docs/sre-flows/sre-time-windows.html`](docs/sre-flows/sre-time-windows.html)
 
 ### 10.6 How the detection models are trained
 
@@ -570,7 +570,7 @@ is written to the audit index `tuktukpay_agent_audit` (step 9).
 | What | Where |
 |---|---|
 | Run the agent and its console, policy, evals | [`services/sre-agent/README.md`](services/sre-agent/README.md) |
-| Animated pages for 10.2, 10.4 and 10.5 | [`docs/sre-flows/`](docs/sre-flows/) |
+| Pages with Pause, Speed and Step through for 10.2, 10.4 and 10.5 | [`docs/sre-flows/`](docs/sre-flows/) |
 | Detection modules (container `tuktuk-detect`) | [`services/anomaly-aitk/`](services/anomaly-aitk/), [`splunk/ec2/setup-detect-modules-2026-10-28.py`](splunk/ec2/setup-detect-modules-2026-10-28.py) |
 | Splunk Enterprise on EC2: build, add-ons, accounts | [`splunk/ec2/`](splunk/ec2/) (`make splunk-ec2-up`) |
 | The agent's Splunk app (cases from the audit index) | [`splunk/sre-app/`](splunk/sre-app/) |
